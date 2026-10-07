@@ -80,6 +80,15 @@ mb_normalize_icd10 <- function(x) {
 #' @param from,to Inclusive date window on `date_col` (Date or `NULL`).
 #'   Defaults (`NULL`, `NULL`) keep the entire register. Applied early,
 #'   before the code filter. Same contract as [mb_extract_medication()].
+#' @param diag_types Diagnosis types to keep, e.g. `c("A", "B")` for action
+#'   and secondary diagnoses. `NULL` (default) keeps every type. Applied in the
+#'   register query, before the first diagnosis is found: the onset is then the
+#'   first diagnosis OF THESE TYPES. Filtering the output afterwards cannot do
+#'   this, because the output only keeps each person's first diagnosis of any
+#'   type. Rows with a missing type are dropped when this is set.
+#' @param diagtype_col Column holding the diagnosis type. Only read when
+#'   `diag_types` is set. Defaults to `C_DIAGTYPE`, the LPR2 name; LPR3 calls
+#'   it `diag_kode_type`, so rename it to the same name when combining the two.
 #' @param dedupe_same_day Count several diagnosis records on one date as one.
 #'   On by default so `n_records` means the same thing on both halves - days
 #'   with a record - rather than rows, which would make the two counts
@@ -93,6 +102,24 @@ mb_normalize_icd10 <- function(x) {
 #' @return With `outdir`: a summary data frame, invisibly. Without: a named list
 #'   of per-condition data frames, with the summary attached as an attribute.
 #'   **Always check `summary$status`.**
+#' @examples
+#' # A tiny made-up diagnosis register (LPR-style column names)
+#' lpr <- data.frame(
+#'   pnr        = c("a", "a", "b"),
+#'   C_DIAG     = c("DE110", "DE109", "DI500"),
+#'   D_INDDTO   = as.Date(c("2010-05-01", "2012-03-01", "2015-01-01")),
+#'   C_DIAGTYPE = c("B", "A", "A")
+#' )
+#' codes <- mb_codelist(conditions = c("diabetes", "heart_failure"))
+#'
+#' # Onset = first diagnosis of any type
+#' dx <- mb_extract_diagnosis(lpr, codes = codes, verbose = FALSE)
+#' dx$diabetes
+#'
+#' # Action diagnoses only: the onset moves to the first A diagnosis
+#' dx_a <- mb_extract_diagnosis(lpr, codes = codes, diag_types = "A",
+#'                              verbose = FALSE)
+#' dx_a$diabetes
 #' @export
 mb_extract_diagnosis <- function(lpr,
                               conditions   = NULL,
@@ -104,6 +131,8 @@ mb_extract_diagnosis <- function(lpr,
                               date_col     = "D_INDDTO",
                               from         = NULL,
                               to           = NULL,
+                              diag_types   = NULL,
+                              diagtype_col = "C_DIAGTYPE",
                               dedupe_same_day = TRUE,
                               keep_events = FALSE,
                               ids          = NULL,
@@ -116,30 +145,11 @@ mb_extract_diagnosis <- function(lpr,
     stop("Package 'data.table' is required.", call. = FALSE)
   }
 
-  codes <- mb_codelist(codes, vocab = "ICD10", validate = TRUE)
-
-  if (is.null(conditions)) {
-    conditions <- unique(codes$condition)
-  } else {
-    unknown <- setdiff(conditions, unique(codes$condition))
-    if (length(unknown)) {
-      stop("Not in the code list: ", paste(unknown, collapse = ", "),
-           "\nAvailable: ",
-           paste(sort(unique(codes$condition)), collapse = ", "), call. = FALSE)
-    }
-  }
-
-  # Setup mistakes fail identically for every condition, so catch them once.
-  available_cols <- mb_cols(lpr)
-  if (!is.null(available_cols)) {
-    for (nm in c(id_col, code_col, date_col)) {
-      if (!nm %in% available_cols) {
-        stop("Column '", nm, "' is not in the data. Present: ",
-             paste(utils::head(available_cols, 30), collapse = ", "),
-             call. = FALSE)
-      }
-    }
-  }
+  checked    <- mb_check_diagnosis_input(lpr, conditions, codes, id_col,
+                                         code_col, date_col, diag_types,
+                                         diagtype_col)
+  codes      <- checked$codes
+  conditions <- checked$conditions
 
   from <- mb_as_bound(from, "from")
   to   <- mb_as_bound(to,   "to")
@@ -159,6 +169,7 @@ mb_extract_diagnosis <- function(lpr,
         lpr = lpr, condition = condition, codes = codes,
         id_col = id_col, code_col = code_col, date_col = date_col,
         from = from, to = to,
+        diag_types = diag_types, diagtype_col = diagtype_col,
         dedupe_same_day = dedupe_same_day, keep_events = keep_events,
         ids = ids
       )
@@ -169,11 +180,66 @@ mb_extract_diagnosis <- function(lpr,
 }
 
 
+#' Check the input to both diagnosis extractors, once, before any query runs
+#'
+#' Shared by [mb_extract_diagnosis()] and [mb_extract_diagnosis_batch()] so
+#' the two cannot drift apart on what they accept. Setup mistakes fail
+#' identically for every condition, so they are caught here rather than once
+#' per condition.
+#'
+#' @return A list: the ICD-10 part of `codes`, and the conditions to extract.
+#' @keywords internal
+mb_check_diagnosis_input <- function(lpr, conditions, codes, id_col, code_col,
+                                     date_col, diag_types, diagtype_col) {
+
+  # A data frame is a finished code list (overlaps already settled by the
+  # mb_codelist() call that made it), so it is not resolved a second time.
+  codes <- mb_codelist(codes, vocab = "ICD10",
+                       resolve_overlaps = !is.data.frame(codes), validate = TRUE)
+
+  if (is.null(conditions)) {
+    conditions <- unique(codes$condition)
+  } else {
+    unknown <- setdiff(conditions, unique(codes$condition))
+    if (length(unknown)) {
+      stop("Not in the code list: ", paste(unknown, collapse = ", "),
+           "\nAvailable: ",
+           paste(sort(unique(codes$condition)), collapse = ", "), call. = FALSE)
+    }
+  }
+
+  if (!is.null(diag_types) &&
+      (!is.character(diag_types) || !length(diag_types) ||
+       anyNA(diag_types))) {
+    stop("`diag_types` must be NULL or a character vector such as ",
+         "c(\"A\", \"B\").", call. = FALSE)
+  }
+
+  # The type column is only required when it is actually used.
+  required_cols <- c(id_col, code_col, date_col,
+                     if (!is.null(diag_types)) diagtype_col)
+  available_cols <- mb_cols(lpr)
+  if (!is.null(available_cols)) {
+    for (nm in required_cols) {
+      if (!nm %in% available_cols) {
+        stop("Column '", nm, "' is not in the data. Present: ",
+             paste(utils::head(available_cols, 30), collapse = ", "),
+             call. = FALSE)
+      }
+    }
+  }
+
+  list(codes = codes, conditions = conditions)
+}
+
+
 #' Extract one diagnosis-based condition
 #' @keywords internal
 mb_diagnose_one <- function(lpr, condition, codes,
                             id_col, code_col, date_col,
-                            from, to, dedupe_same_day = TRUE,
+                            from, to, diag_types = NULL,
+                            diagtype_col = "C_DIAGTYPE",
+                            dedupe_same_day = TRUE,
                             keep_events = FALSE, ids = NULL) {
 
   rules         <- codes[codes$condition == condition, , drop = FALSE]
@@ -191,6 +257,10 @@ mb_diagnose_one <- function(lpr, condition, codes,
   # without a normalising pass over the whole register first.
   query <- mb_restrict_ids(lpr, id_col, ids)
   query <- mb_restrict_dates(query, date_col, from, to)
+  # Before the first-diagnosis step, not after: see @param diag_types.
+  if (!is.null(diag_types)) {
+    query <- dplyr::filter(query, .data[[diagtype_col]] %in% !!diag_types)
+  }
   raw_pattern <- paste0("^D?(", substring(pattern, 3L))
   query <- dplyr::filter(query, grepl(!!raw_pattern, .data[[code_col]]))
   query <- dplyr::select(query, dplyr::all_of(c(id_col, code_col, date_col)))

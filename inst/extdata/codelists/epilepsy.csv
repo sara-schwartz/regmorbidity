@@ -1,4 +1,6 @@
-condition,condition_label,category,vocab_id,code,exclude,min_prescriptions,window_days,note,logic
-epilepsy,Epilepsy,Neurological,ATC,N03A,FALSE,2,365,Antiepileptics; Prior N03; AND with ICD G40-G41 (DECISIONS 6.2),AND
-epilepsy,Epilepsy,Neurological,ICD10,G40,FALSE,2,365,Prior author clarification G40-G41 only (not G42-G47); AND with N03A,AND
-epilepsy,Epilepsy,Neurological,ICD10,G41,FALSE,2,365,Prior author clarification G40-G41 only (not G42-G47); AND with N03A,AND
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,logic,source
+epilepsy,Epilepsy,Neurological,ATC,N03A,FALSE,,2,365,Antiepileptics; Prior N03; AND with ICD G40-G41 (DECISIONS 6.2),AND,Prior2016
+epilepsy,Epilepsy,Neurological,ICD10,G40,FALSE,,2,365,Prior author clarification G40-G41 only (not G42-G47); AND with N03A,AND,Prior2016; Prior2026
+epilepsy,Epilepsy,Neurological,ICD10,G41,FALSE,,2,365,Prior author clarification G40-G41 only (not G42-G47); AND with N03A,AND,Prior2016; Prior2026
+epilepsy,Epilepsy,Neurological,ATC,N03AX12,TRUE,,2,365,EXCLUDE gabapentin: widely used for neuropathic pain; in epilepsy an add-on drug (DHOS 2020 lists it for trigeminal neuralgia) (2026-10-02),AND,DHOS2020
+epilepsy,Epilepsy,Neurological,ATC,N03AX16,TRUE,,2,365,EXCLUDE pregabalin: mainly neuropathic pain and anxiety; epilepsy is an add-on indication (EMA EPAR; DHOS 2020) (2026-10-02),AND,EMA-Lyrica; DHOS2020

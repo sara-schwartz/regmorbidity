@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+motor_neurone,Motor neurone disease,Neurological,ICD10,G122,FALSE,,1,,Prigge motor neuron disease. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_MND.csv,Prigge2025

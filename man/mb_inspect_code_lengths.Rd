@@ -37,3 +37,14 @@ The failure this catches is silent. \code{atc2} holds 3 characters, so
 \code{grepl("N02A", atc2)} matches nothing, raises no error, and returns an empty
 result that reads as a finding.
 }
+\examples{
+# A tiny made-up dispensing register (LMDB-style column names)
+lmdb <- data.frame(
+  pnr  = c("a", "a", "c", "c"),
+  atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+  eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+)
+# How long the codes in the register are. Codes cut short would make the
+# full-code patterns in the lists match nothing.
+mb_inspect_code_lengths(lmdb, cols = "atc")
+}

@@ -35,9 +35,11 @@ MB_LABEL_FIELDS <- c("condition_label", "category")
 
 #' What changed between two code lists
 #'
-#' Both sides are normalised through [mb_codelist()] first, so reordering,
+#' Both sides are normalised the way [mb_codelist()] does it, so reordering,
 #' whitespace, letter case and a blank-versus-`FALSE` exclude cell are not
-#' reported as changes. What is reported is a change to the definition.
+#' reported as changes. What is reported is a change to the definition,
+#' including a changed `overlap` partner. Every row is compared: subgroups
+#' are not left out and overlap rows are not resolved away.
 #'
 #' @param old,new Two code lists. Either may be a directory of per-condition
 #'   CSVs, a single CSV, or a data frame - anything [mb_codelist()] accepts.
@@ -47,11 +49,17 @@ MB_LABEL_FIELDS <- c("condition_label", "category")
 #' @param verbose Print a summary.
 #' @return A data frame with one row per change: `condition`, `vocab_id`,
 #'   `change`, `item`, `old`, `new`. Zero rows means the two are equivalent.
+#'   `change` is one of "condition added", "condition removed", "code added",
+#'   "code removed", "exclude changed", "overlap changed", "rule changed" or
+#'   "label changed".
 #' @keywords internal
 mb_compare <- function(old, new, include_labels = FALSE, verbose = TRUE) {
 
-  old <- mb_codelist(old, validate = FALSE)
-  new <- mb_codelist(new, validate = FALSE)
+  # Raw read: every row on both sides, with no subgroup selection and no
+  # overlap resolution, so a change to a subgroup file or an overlap row is
+  # reported like any other change.
+  old <- mb_codelist_raw(old)
+  new <- mb_codelist_raw(new)
 
   changes <- list()
   add <- function(...) changes[[length(changes) + 1L]] <<- mb_change_row(...)
@@ -97,6 +105,13 @@ mb_compare <- function(old, new, include_labels = FALSE, verbose = TRUE) {
         if (!identical(o_excl, n_excl)) {
           add(cond, vocab, "exclude changed", code,
               tolower(as.character(o_excl)), tolower(as.character(n_excl)))
+        }
+        # A new or changed overlap partner changes which condition counts the
+        # code when both are loaded, so it is a definition change too.
+        o_ov <- ov$overlap[match(code, ov$code)]
+        n_ov <- nv$overlap[match(code, nv$code)]
+        if (!identical(o_ov, n_ov)) {
+          add(cond, vocab, "overlap changed", code, o_ov, n_ov)
         }
       }
     }

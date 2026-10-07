@@ -83,9 +83,10 @@ is ever collected here.
 \item \code{keep_all_users} - would change the \code{.rds} shape (NA-onset rows kept)
 in a way not yet decided for the merge functions.
 \item \code{keep_events} - reintroduces exactly the raw-collect memory cost
-this function exists to avoid. For prevalence inputs use sequential
-\code{mb_extract_medication(conditions = "x", keep_events = TRUE)}
-(plus \code{from}/\code{to}/\code{ids} as needed) instead.
+this function exists to avoid. Point-in-time prevalence is this
+function with \code{from}/\code{to} set to the window, in a fresh outdir.
+Sequential \code{\link[=mb_extract_medication]{mb_extract_medication()}} with \code{keep_events = TRUE} is for
+inspecting raw rows, not for prevalence.
 }
 
 Resume is coarser than \code{\link[=mb_extract_medication]{mb_extract_medication()}}'s: a batch (every
@@ -96,4 +97,19 @@ consequence worth knowing before trusting a resumed run: a failure in
 one condition's data fails every condition sharing its rule, not just
 itself - true per-condition isolation only exists in
 \code{\link[=mb_extract_medication]{mb_extract_medication()}}.
+}
+\examples{
+# A tiny made-up dispensing register (LMDB-style column names)
+lmdb <- data.frame(
+  pnr  = c("a", "a", "c", "c"),
+  atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+  eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+)
+codes <- mb_codelist(conditions = c("diabetes", "dyslipidemia"))
+
+# Onset = the 2nd dispensing within 365 days (the bundled rule)
+rx <- mb_extract_medication_batch(lmdb, codes = codes,
+                                  from = as.Date("1997-01-01"),
+                                  verbose = FALSE)
+rx$diabetes
 }

@@ -5,7 +5,7 @@
 \alias{MB_CODELIST_COLS}
 \title{Columns a code list is written out with, in order.}
 \format{
-An object of class \code{character} of length 10.
+An object of class \code{character} of length 12.
 }
 \usage{
 MB_CODELIST_COLS

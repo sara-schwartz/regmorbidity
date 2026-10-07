@@ -1,0 +1,3 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+addisons,Addison's disease,Endocrine,ICD10,E271,FALSE,,1,,Prigge Addison's disease. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_addisons.csv,Prigge2025
+addisons,Addison's disease,Endocrine,ICD10,E272,FALSE,,1,,Prigge Addison's disease. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_addisons.csv,Prigge2025

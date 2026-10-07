@@ -82,3 +82,17 @@ errors.
 Runs one condition at a time and writes each result to its own \code{.rds} as soon
 as it is done, so a run that is interrupted picks up where it stopped.
 }
+\examples{
+# A tiny made-up dispensing register (LMDB-style column names)
+lmdb <- data.frame(
+  pnr  = c("a", "a", "c", "c"),
+  atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+  eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+)
+codes <- mb_codelist(conditions = "diabetes")
+
+# One condition at a time; same result as mb_extract_medication_batch()
+rx <- mb_extract_medication(lmdb, codes = codes, prefilter_col = NULL,
+                            from = as.Date("1997-01-01"), verbose = FALSE)
+rx$diabetes
+}

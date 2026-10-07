@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+sleep_apnoea,Sleep apnoea,Pulmonary,ICD10,G473,FALSE,,1,,Prigge sleep apnoea. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_sleep_apnoea.csv,Prigge2025

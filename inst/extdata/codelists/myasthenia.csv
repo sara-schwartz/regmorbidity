@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+myasthenia,Myasthenia gravis,Neurological,ICD10,G700,FALSE,,1,,Prigge myasthenia gravis. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_myasthenia.csv,Prigge2025

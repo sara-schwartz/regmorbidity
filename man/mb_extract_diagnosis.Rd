@@ -15,6 +15,8 @@ mb_extract_diagnosis(
   date_col = "D_INDDTO",
   from = NULL,
   to = NULL,
+  diag_types = NULL,
+  diagtype_col = "C_DIAGTYPE",
   dedupe_same_day = TRUE,
   keep_events = FALSE,
   ids = NULL,
@@ -45,6 +47,17 @@ and DST's own field names, kept as-is. \code{id_col} defaults to lowercase
 Defaults (\code{NULL}, \code{NULL}) keep the entire register. Applied early,
 before the code filter. Same contract as \code{\link[=mb_extract_medication]{mb_extract_medication()}}.}
 
+\item{diag_types}{Diagnosis types to keep, e.g. \code{c("A", "B")} for action
+and secondary diagnoses. \code{NULL} (default) keeps every type. Applied in the
+register query, before the first diagnosis is found: the onset is then the
+first diagnosis OF THESE TYPES. Filtering the output afterwards cannot do
+this, because the output only keeps each person's first diagnosis of any
+type. Rows with a missing type are dropped when this is set.}
+
+\item{diagtype_col}{Column holding the diagnosis type. Only read when
+\code{diag_types} is set. Defaults to \code{C_DIAGTYPE}, the LPR2 name; LPR3 calls
+it \code{diag_kode_type}, so rename it to the same name when combining the two.}
+
 \item{dedupe_same_day}{Count several diagnosis records on one date as one.
 On by default so \code{n_records} means the same thing on both halves - days
 with a record - rather than rows, which would make the two counts
@@ -69,4 +82,23 @@ Runs one condition at a time and writes each result to its own \code{.rds}, so a
 interrupted run resumes where it stopped. Same contract as
 \code{\link[=mb_extract_medication]{mb_extract_medication()}}, so the two halves can be combined with
 \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}.
+}
+\examples{
+# A tiny made-up diagnosis register (LPR-style column names)
+lpr <- data.frame(
+  pnr        = c("a", "a", "b"),
+  C_DIAG     = c("DE110", "DE109", "DI500"),
+  D_INDDTO   = as.Date(c("2010-05-01", "2012-03-01", "2015-01-01")),
+  C_DIAGTYPE = c("B", "A", "A")
+)
+codes <- mb_codelist(conditions = c("diabetes", "heart_failure"))
+
+# Onset = first diagnosis of any type
+dx <- mb_extract_diagnosis(lpr, codes = codes, verbose = FALSE)
+dx$diabetes
+
+# Action diagnoses only: the onset moves to the first A diagnosis
+dx_a <- mb_extract_diagnosis(lpr, codes = codes, diag_types = "A",
+                             verbose = FALSE)
+dx_a$diabetes
 }

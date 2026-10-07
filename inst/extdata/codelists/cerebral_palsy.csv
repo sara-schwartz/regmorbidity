@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+cerebral_palsy,Cerebral palsy,Neurological,ICD10,G80,FALSE,,1,,Prigge cerebral palsy. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_cerebral_palsy.csv,Prigge2025

@@ -22,9 +22,9 @@
 #   rows are never collected here at all. No keep_all_users - would change
 #   the .rds shape (NA-onset rows) in a way not yet decided for the merge
 #   functions. No keep_events - reintroduces exactly the raw-collect
-#   cost this file exists to avoid. For prevalence inputs, use sequential
-#   mb_extract_medication(conditions = "x", keep_events = TRUE, from/to/ids
-#   as needed) instead.
+#   cost this file exists to avoid. Point-in-time prevalence is this
+#   function with from/to set to the window, in a fresh outdir. keep_events
+#   on the sequential extractor is for inspecting raw rows.
 #
 # WHY A SEPARATE FILE, NOT A CHANGE TO mb_extract_medication()
 #   Genuinely different code path (batched SQL vs. per-condition R loop),
@@ -111,7 +111,8 @@ mb_batch_branch <- function(base, condition, include_codes, exclude_codes,
     branch <- suppressWarnings(
       branch %>%
         dplyr::group_by(.data[[id_col]], .data[[date_col]]) %>%
-        dplyr::summarise(!!code_col := min(.data[[code_col]]), .groups = "drop")
+        dplyr::summarise(!!code_col := min(.data[[code_col]], na.rm = TRUE),
+                         .groups = "drop")
     )
   }
 
@@ -154,12 +155,22 @@ mb_batch_query <- function(lmdb, codes, batch, id_col, code_col, date_col,
   # Every matching (deduped) dispensing, independent of whether the rule
   # was ever met - the same meaning n_records/first_date/last_date already
   # have in mb_extract_one() (R/extract.R).
-  counts <- matched %>%
-    dplyr::group_by(.data[[id_col]], .data$condition) %>%
-    dplyr::summarise(n_records  = dplyr::n(),
-                     first_date = min(.data[[date_col]]),
-                     last_date  = max(.data[[date_col]]),
-                     .groups    = "drop")
+  #
+  # na.rm = TRUE: SQL always skips missing values in min()/max(), and dbplyr
+  # warns about that on every run ("Missing values are always removed...")
+  # unless told it is intended. Saying so also makes a local data frame
+  # behave the same way. suppressWarnings(): on a local data frame where the
+  # date window leaves no rows, dplyr test-runs min() on an empty column and
+  # warns "no non-missing arguments" although the result is correctly empty
+  # - the same harmless case as in mb_batch_branch() above.
+  counts <- suppressWarnings(
+    matched %>%
+      dplyr::group_by(.data[[id_col]], .data$condition) %>%
+      dplyr::summarise(n_records  = dplyr::n(),
+                       first_date = min(.data[[date_col]], na.rm = TRUE),
+                       last_date  = max(.data[[date_col]], na.rm = TRUE),
+                       .groups    = "drop")
+  )
 
   offset <- as.integer(batch$min_prescriptions) - 1L
 
@@ -245,6 +256,10 @@ mb_null_result_batch <- function(id_col, condition) {
 #' `worker(batch)` must return a named list, one entry per
 #' `batch$conditions`, each `list(data = <data frame>, n_rows = ,
 #' n_persons_any = , n_persons = )`.
+#'
+#' Shared by the medication and the diagnosis batch extractors. A batch may
+#' carry `label` (what the progress lines call it) and `unit` (what n_rows
+#' counts); without them it is described as a medication rule-batch.
 #' @keywords internal
 mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
 
@@ -253,13 +268,16 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
 
   for (batch in batches) {
     conds <- batch$conditions
+    label <- if (!is.null(batch$label)) batch$label else
+      paste0("rule min_prescriptions=", batch$min_prescriptions,
+             " window_days=", batch$window_days)
+    unit  <- if (!is.null(batch$unit)) batch$unit else "dispensings"
     files <- if (is.null(outdir)) rep(NA_character_, length(conds)) else
       file.path(outdir, paste0(conds, ".rds"))
 
     if (!is.null(outdir) && resume && all(file.exists(files))) {
       if (verbose) {
-        message("[rule min_prescriptions=", batch$min_prescriptions,
-                " window_days=", batch$window_days, "] ", length(conds),
+        message("[", label, "] ", length(conds),
                 " condition(s) - already done, skipping")
       }
       for (j in seq_along(conds)) {
@@ -272,9 +290,7 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
     }
 
     if (verbose) {
-      message("[rule min_prescriptions=", batch$min_prescriptions,
-              " window_days=", batch$window_days, "] ", length(conds),
-              " condition(s) ...")
+      message("[", label, "] ", length(conds), " condition(s) ...")
     }
     started_at <- Sys.time()
 
@@ -286,9 +302,9 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
 
     if (inherits(outcome, "try-error")) {
       msg <- conditionMessage(attr(outcome, "condition"))
-      warning("Rule batch (min_prescriptions=", batch$min_prescriptions,
-             ", window_days=", batch$window_days, ") failed: ", msg,
-             call. = FALSE)
+      warning("Batch [", label, "] failed, so none of its ",
+              length(conds), " condition(s) were extracted: ", msg,
+              call. = FALSE)
       for (j in seq_along(conds)) {
         summaries[[length(summaries) + 1]] <- mb_summary_row(
           conds[j], status = "error", file = files[j], seconds = elapsed_secs,
@@ -317,7 +333,7 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
       if (verbose) {
         message("    ", condition, ": ",
                format(one$n_persons, big.mark = ","), " persons from ",
-               format(one$n_rows, big.mark = ","), " dispensings")
+               format(one$n_rows, big.mark = ","), " ", unit)
       }
     }
   }
@@ -375,9 +391,10 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
 #' * `keep_all_users` - would change the `.rds` shape (NA-onset rows kept)
 #'   in a way not yet decided for the merge functions.
 #' * `keep_events` - reintroduces exactly the raw-collect memory cost
-#'   this function exists to avoid. For prevalence inputs use sequential
-#'   `mb_extract_medication(conditions = "x", keep_events = TRUE)`
-#'   (plus `from`/`to`/`ids` as needed) instead.
+#'   this function exists to avoid. Point-in-time prevalence is this
+#'   function with `from`/`to` set to the window, in a fresh outdir.
+#'   Sequential [mb_extract_medication()] with `keep_events = TRUE` is for
+#'   inspecting raw rows, not for prevalence.
 #'
 #' Resume is coarser than [mb_extract_medication()]'s: a batch (every
 #' condition sharing one prescription rule) is skipped only when ALL of
@@ -393,6 +410,20 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
 #'   attribute. Output columns match [mb_extract_medication()]'s exactly,
 #'   so [mb_merge_conditions()]/[mb_merge_all()]/[mb_load_conditions()]
 #'   work unchanged on either function's output.
+#' @examples
+#' # A tiny made-up dispensing register (LMDB-style column names)
+#' lmdb <- data.frame(
+#'   pnr  = c("a", "a", "c", "c"),
+#'   atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+#'   eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+#' )
+#' codes <- mb_codelist(conditions = c("diabetes", "dyslipidemia"))
+#'
+#' # Onset = the 2nd dispensing within 365 days (the bundled rule)
+#' rx <- mb_extract_medication_batch(lmdb, codes = codes,
+#'                                   from = as.Date("1997-01-01"),
+#'                                   verbose = FALSE)
+#' rx$diabetes
 #' @export
 mb_extract_medication_batch <- function(lmdb,
                                         conditions      = NULL,
@@ -412,7 +443,10 @@ mb_extract_medication_batch <- function(lmdb,
     stop("Package 'dplyr' is required.", call. = FALSE)
   }
 
-  codes <- mb_codelist(codes, vocab = "ATC", validate = TRUE)
+  # A data frame is a finished code list (overlaps already settled by the
+  # mb_codelist() call that made it), so it is not resolved a second time.
+  codes <- mb_codelist(codes, vocab = "ATC",
+                       resolve_overlaps = !is.data.frame(codes), validate = TRUE)
 
   if (is.null(conditions)) {
     conditions <- unique(codes$condition)

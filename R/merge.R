@@ -53,6 +53,28 @@
 #'   `n_icd` and `n_rx` count matching records over the whole period, not within
 #'   the window - they answer "how much of this did they have", not "how many
 #'   met the rule". With de-duplication on, both count days rather than rows.
+#' @examples
+#' # A tiny made-up diagnosis register (LPR-style column names)
+#' lpr <- data.frame(
+#'   pnr        = c("a", "a", "b"),
+#'   C_DIAG     = c("DE110", "DE109", "DI500"),
+#'   D_INDDTO   = as.Date(c("2010-05-01", "2012-03-01", "2015-01-01")),
+#'   C_DIAGTYPE = c("B", "A", "A")
+#' )
+#' # A tiny made-up dispensing register (LMDB-style column names)
+#' lmdb <- data.frame(
+#'   pnr  = c("a", "a", "c", "c"),
+#'   atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+#'   eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+#' )
+#' codes <- mb_codelist(conditions = "diabetes")
+#' dx <- mb_extract_diagnosis(lpr, codes = codes, verbose = FALSE)
+#' rx <- mb_extract_medication_batch(lmdb, codes = codes,
+#'                                   from = as.Date("1997-01-01"),
+#'                                   verbose = FALSE)
+#'
+#' # OR: a diagnosis or a medication is enough, the earliest date wins
+#' mb_merge_conditions(dx$diabetes, rx$diabetes, logic = "OR")
 #' @export
 mb_merge_conditions <- function(diagnosis, medication, logic = "OR",
                                 id_col = "pnr", condition = NULL) {
@@ -191,6 +213,32 @@ mb_condition_logic <- function(codes, condition) {
 #' @param id_col Person id column name.
 #' @param verbose Print one line per condition.
 #' @return One long data frame, one row per person-condition.
+#' @examples
+#' # A tiny made-up diagnosis register (LPR-style column names)
+#' lpr <- data.frame(
+#'   pnr        = c("a", "a", "b"),
+#'   C_DIAG     = c("DE110", "DE109", "DI500"),
+#'   D_INDDTO   = as.Date(c("2010-05-01", "2012-03-01", "2015-01-01")),
+#'   C_DIAGTYPE = c("B", "A", "A")
+#' )
+#' # A tiny made-up dispensing register (LMDB-style column names)
+#' lmdb <- data.frame(
+#'   pnr  = c("a", "a", "c", "c"),
+#'   atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+#'   eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+#' )
+#' codes <- mb_codelist(conditions = c("diabetes", "heart_failure"))
+#' dx_dir <- file.path(tempdir(), "example_dx")
+#' rx_dir <- file.path(tempdir(), "example_rx")
+#'
+#' mb_extract_diagnosis(lpr, codes = codes, outdir = dx_dir, verbose = FALSE)
+#' mb_extract_medication_batch(lmdb, codes = codes, outdir = rx_dir,
+#'                             from = as.Date("1997-01-01"), verbose = FALSE)
+#'
+#' # One row per person-condition. Pass the same codes you extracted with:
+#' # they say which conditions need both halves (AND).
+#' long <- mb_merge_all(dx_dir, rx_dir, codes = codes, verbose = FALSE)
+#' long
 #' @export
 mb_merge_all <- function(diagnosis_dir = NULL, medication_dir = NULL,
                          codes = mb_codelist(), conditions = NULL,
@@ -218,13 +266,22 @@ mb_merge_all <- function(diagnosis_dir = NULL, medication_dir = NULL,
     readRDS(file.path(dir, paste0(condition, ".rds")))
   }
 
+  # The merge rule (OR / AND) is read from the code list. A condition with
+  # results on disk but missing from `codes` used to fall back to OR in
+  # silence - which counts epilepsy (AND) on one half alone. Still OR, so a
+  # long run is not lost, but collected and reported once at the end.
+  no_rule <- character(0)
+
   parts <- lapply(conditions, function(condition) {
     dx <- read_one(diagnosis_dir,  condition, dx_have)
     rx <- read_one(medication_dir, condition, rx_have)
     if (is.null(dx) && is.null(rx)) return(NULL)
 
     logic <- tryCatch(mb_condition_logic(codes, condition),
-                      error = function(e) "OR")
+                      error = function(e) {
+                        no_rule <<- c(no_rule, condition)
+                        "OR"
+                      })
 
     merged <- mb_merge_conditions(dx, rx, logic = logic, id_col = id_col,
                                   condition = condition)
@@ -234,6 +291,18 @@ mb_merge_all <- function(diagnosis_dir = NULL, medication_dir = NULL,
     }
     if (!nrow(merged)) NULL else merged
   })
+
+  if (length(no_rule)) {
+    warning(
+      "Merged with OR because these conditions are not in `codes`: ",
+      paste(no_rule, collapse = ", "), ".\n",
+      "OR means a diagnosis or a prescription is enough. A condition that ",
+      "should need both (AND, e.g. epilepsy) is then overcounted.\n",
+      "Fix: pass the same code list you extracted with, ",
+      "e.g. mb_merge_all(..., codes = codes).",
+      call. = FALSE
+    )
+  }
 
   parts <- parts[!vapply(parts, is.null, logical(1))]
   if (!length(parts)) {

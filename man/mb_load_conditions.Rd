@@ -18,3 +18,20 @@ file was empty.
 \description{
 Load the per-condition .rds files written by mb_extract_medication()
 }
+\examples{
+# A tiny made-up dispensing register (LMDB-style column names)
+lmdb <- data.frame(
+  pnr  = c("a", "a", "c", "c"),
+  atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+  eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+)
+rx_dir <- file.path(tempdir(), "example_load")
+mb_extract_medication_batch(lmdb,
+                            codes = mb_codelist(conditions = c("diabetes",
+                                                               "dyslipidemia")),
+                            outdir = rx_dir, from = as.Date("1997-01-01"),
+                            verbose = FALSE)
+
+# Every condition in the folder, stacked into one long table
+mb_load_conditions(rx_dir)
+}

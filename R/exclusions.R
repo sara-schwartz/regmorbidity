@@ -85,6 +85,15 @@
 #'
 #' @seealso [mb_merge_all()], [mb_to_wide()], [mb_count_conditions()],
 #'   `DECISIONS.md` section 5.1.
+#' @examples
+#' long <- data.frame(
+#'   pnr        = c("a", "a", "b"),
+#'   condition  = c("dyslipidemia", "ihd", "dyslipidemia"),
+#'   onset_date = as.Date(c("2010-01-01", "2012-01-01", "2011-01-01"))
+#' )
+#'
+#' # Dyslipidemia is dropped for a, who also has ischaemic heart disease
+#' mb_apply_exclusions(long, timing = "ever_ever", quiet = TRUE)
 #' @export
 mb_apply_exclusions <- function(long_or_wide,
                                 as_of = NULL,

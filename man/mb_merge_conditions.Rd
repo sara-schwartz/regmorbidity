@@ -39,3 +39,26 @@ met the rule". With de-duplication on, both count days rather than rows.
 \description{
 Combine the diagnosis and medication halves of one condition
 }
+\examples{
+# A tiny made-up diagnosis register (LPR-style column names)
+lpr <- data.frame(
+  pnr        = c("a", "a", "b"),
+  C_DIAG     = c("DE110", "DE109", "DI500"),
+  D_INDDTO   = as.Date(c("2010-05-01", "2012-03-01", "2015-01-01")),
+  C_DIAGTYPE = c("B", "A", "A")
+)
+# A tiny made-up dispensing register (LMDB-style column names)
+lmdb <- data.frame(
+  pnr  = c("a", "a", "c", "c"),
+  atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+  eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+)
+codes <- mb_codelist(conditions = "diabetes")
+dx <- mb_extract_diagnosis(lpr, codes = codes, verbose = FALSE)
+rx <- mb_extract_medication_batch(lmdb, codes = codes,
+                                  from = as.Date("1997-01-01"),
+                                  verbose = FALSE)
+
+# OR: a diagnosis or a medication is enough, the earliest date wins
+mb_merge_conditions(dx$diabetes, rx$diabetes, logic = "OR")
+}

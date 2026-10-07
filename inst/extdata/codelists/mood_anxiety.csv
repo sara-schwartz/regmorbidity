@@ -1,0 +1,11 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F32,FALSE,,1,,"Depressive episode; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F33,FALSE,,1,,"Recurrent depressive disorder; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F34,FALSE,,1,,"Persistent mood disorders; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F40,FALSE,,1,,"Phobic anxiety disorders; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F41,FALSE,,1,,"Other anxiety disorders; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F42,FALSE,,1,,"Obsessive-compulsive disorder; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F43,FALSE,,1,,"Reaction to severe stress and adjustment disorders; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F44,FALSE,,1,,"Dissociative disorders; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F45,FALSE,,1,,"Somatoform disorders; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016
+mood_anxiety,"Mood, stress-related or anxiety disorder",Mental,ICD10,F48,FALSE,,1,,"Other neurotic disorders; Prior F32-F34, F40-F48 (time frame last two years in Prior) (2026-10-02, R8)",Prior2016

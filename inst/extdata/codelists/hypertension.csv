@@ -1,36 +1,39 @@
-condition,condition_label,category,vocab_id,code,exclude,min_prescriptions,window_days,note
-hypertension,Hypertension,Circulatory,ATC,C02A,FALSE,2,365,"Antiadrenergic agents, centrally acting; expanded from C02"
-hypertension,Hypertension,Circulatory,ATC,C02B,FALSE,2,365,"Antiadrenergic agents, ganglion-blocking; expanded from C02"
-hypertension,Hypertension,Circulatory,ATC,C02C,FALSE,2,365,"Antiadrenergic agents, peripherally acting; expanded from C02. C02CA (alpha-blockers / prostate) excluded below - Sara 2026-09-28"
-hypertension,Hypertension,Circulatory,ATC,C02CA,TRUE,2,365,EXCLUDE prostate ATC from HTN (Sara 2026-09-28). C02CA is prostate condition code; must not count toward hypertension.
-hypertension,Hypertension,Circulatory,ATC,C02D,FALSE,2,365,"Arteriolar smooth muscle, agents acting on; expanded from C02"
-hypertension,Hypertension,Circulatory,ATC,C02K,FALSE,2,365,Other antihypertensives; expanded from C02
-hypertension,Hypertension,Circulatory,ATC,C02L,FALSE,2,365,Antihypertensives and diuretics in combination; expanded from C02
-hypertension,Hypertension,Circulatory,ATC,C02N,FALSE,2,365,Combinations of antihypertensives in ATC gr. C02; expanded from C02
-hypertension,Hypertension,Circulatory,ATC,C03A,FALSE,2,365,"Low-ceiling diuretics, thiazides; expanded from C03"
-hypertension,Hypertension,Circulatory,ATC,C03B,FALSE,2,365,"Low-ceiling diuretics, excl. thiazides; expanded from C03"
-hypertension,Hypertension,Circulatory,ATC,C03C,FALSE,2,365,High-ceiling diuretics; expanded from C03
-hypertension,Hypertension,Circulatory,ATC,C03D,FALSE,2,365,Aldosterone antagonists and other potassium-sparing agents; expanded from C03
-hypertension,Hypertension,Circulatory,ATC,C03E,FALSE,2,365,Diuretics and potassium-sparing agents in combination; expanded from C03
-hypertension,Hypertension,Circulatory,ATC,C03X,FALSE,2,365,Other diuretics; expanded from C03
-hypertension,Hypertension,Circulatory,ATC,C04A,FALSE,2,365,Peripheral vasodilators; expanded from C04
-hypertension,Hypertension,Circulatory,ATC,C07A,FALSE,2,365,Beta blocking agents; expanded from C07
-hypertension,Hypertension,Circulatory,ATC,C07B,FALSE,2,365,Beta blocking agents and thiazides; expanded from C07
-hypertension,Hypertension,Circulatory,ATC,C07C,FALSE,2,365,Beta blocking agents and other diuretics; expanded from C07
-hypertension,Hypertension,Circulatory,ATC,C07D,FALSE,2,365,"Beta blocking agents, thiazides and other diuretics; expanded from C07"
-hypertension,Hypertension,Circulatory,ATC,C07E,FALSE,2,365,Beta blocking agents and vasodilators; expanded from C07
-hypertension,Hypertension,Circulatory,ATC,C07F,FALSE,2,365,"Beta blocking agents, other combinations; expanded from C07"
-hypertension,Hypertension,Circulatory,ATC,C08C,FALSE,2,365,"Selective calcium channel blockers, mainly vascular effects; expanded from C08"
-hypertension,Hypertension,Circulatory,ATC,C08D,FALSE,2,365,"Selective calcium channel blockers, direct cardiac effects; expanded from C08"
-hypertension,Hypertension,Circulatory,ATC,C08E,FALSE,2,365,Non-selective calcium channel blockers; expanded from C08
-hypertension,Hypertension,Circulatory,ATC,C08G,FALSE,2,365,Calcium channel blockers and diuretics; expanded from C08
-hypertension,Hypertension,Circulatory,ATC,C09A,FALSE,2,365,"ACE inhibitors, plain; expanded from C09"
-hypertension,Hypertension,Circulatory,ATC,C09B,FALSE,2,365,"ACE inhibitors, combinations; expanded from C09"
-hypertension,Hypertension,Circulatory,ATC,C09C,FALSE,2,365,"Angiotensin II receptor blockers (ARBs), plain; expanded from C09"
-hypertension,Hypertension,Circulatory,ATC,C09D,FALSE,2,365,"Angiotensin II receptor blockers (ARBs), combinations; expanded from C09"
-hypertension,Hypertension,Circulatory,ATC,C09X,FALSE,2,365,Other agents acting on the renin-angiotensin system; expanded from C09
-hypertension,Hypertension,Circulatory,ICD10,I10,FALSE,2,365,"Prior I10-I13,I15; first-pass 2026-09-28"
-hypertension,Hypertension,Circulatory,ICD10,I11,FALSE,2,365,"Prior I10-I13,I15; first-pass 2026-09-28"
-hypertension,Hypertension,Circulatory,ICD10,I12,FALSE,2,365,"Prior I10-I13,I15; first-pass 2026-09-28"
-hypertension,Hypertension,Circulatory,ICD10,I13,FALSE,2,365,"Prior I10-I13,I15; first-pass 2026-09-28"
-hypertension,Hypertension,Circulatory,ICD10,I15,FALSE,2,365,"Prior I10-I13,I15; first-pass 2026-09-28"
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+hypertension,Hypertension,Circulatory,ATC,C02A,FALSE,,2,365,"Antiadrenergic agents, centrally acting; expanded from C02",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C02B,FALSE,,2,365,"Antiadrenergic agents, ganglion-blocking; expanded from C02",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C02C,FALSE,,2,365,"Antiadrenergic agents, peripherally acting; expanded from C02. C02CA (alpha-blockers / prostate) excluded below - Sara 2026-09-28",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C02CA,TRUE,,2,365,EXCLUDE prostate ATC from HTN (Sara 2026-09-28). C02CA is prostate condition code; must not count toward hypertension.,regmorbidity
+hypertension,Hypertension,Circulatory,ATC,C02D,FALSE,,2,365,"Arteriolar smooth muscle, agents acting on; expanded from C02",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C02K,FALSE,,2,365,Other antihypertensives; expanded from C02,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C02L,FALSE,,2,365,Antihypertensives and diuretics in combination; expanded from C02,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C02N,FALSE,,2,365,Combinations of antihypertensives in ATC gr. C02; expanded from C02,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C03A,FALSE,,2,365,"Low-ceiling diuretics, thiazides; expanded from C03",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C03B,FALSE,,2,365,"Low-ceiling diuretics, excl. thiazides; expanded from C03",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C03C,TRUE,,2,365,"EXCLUDE loop diuretics: used for heart failure, kidney disease and oedema; the validated Danish definition (Olesen 2011) leaves them out; DCS lists them only as add-on. Prior counted C03 (2026-10-02)",Olesen2011; DCS-htn
+hypertension,Hypertension,Circulatory,ATC,C03D,FALSE,,2,365,Aldosterone antagonists and other potassium-sparing agents; expanded from C03,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C03E,FALSE,,2,365,Diuretics and potassium-sparing agents in combination; expanded from C03,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C03X,FALSE,,2,365,Other diuretics; expanded from C03,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C04A,TRUE,,2,365,"EXCLUDE peripheral vasodilators: Danish indication is severe intermittent claudication, not hypertension. pro.medicin Methylxanthinderivater https://pro.medicin.dk/Laegemiddelgrupper/grupper/101092 ; sundhed.dk Pentoxifyllin https://www.sundhed.dk/sundhedsfaglig/laegehaandbogen/dli-medicin/?id=5558",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C07A,FALSE,,2,365,Beta blocking agents; expanded from C07,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C07B,FALSE,,2,365,Beta blocking agents and thiazides; expanded from C07,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C07C,FALSE,,2,365,Beta blocking agents and other diuretics; expanded from C07,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C07D,FALSE,,2,365,"Beta blocking agents, thiazides and other diuretics; expanded from C07",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C07E,FALSE,,2,365,Beta blocking agents and vasodilators; expanded from C07,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C07F,FALSE,,2,365,"Beta blocking agents, other combinations; expanded from C07",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C08C,FALSE,,2,365,"Selective calcium channel blockers, mainly vascular effects; expanded from C08",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C08D,FALSE,,2,365,"Selective calcium channel blockers, direct cardiac effects; expanded from C08",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C08E,FALSE,,2,365,Non-selective calcium channel blockers; expanded from C08,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C08G,FALSE,,2,365,Calcium channel blockers and diuretics; expanded from C08,Prior2016
+hypertension,Hypertension,Circulatory,ATC,C09A,FALSE,,2,365,"ACE inhibitors, plain; expanded from C09",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C09B,FALSE,,2,365,"ACE inhibitors, combinations; expanded from C09",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C09C,FALSE,,2,365,"Angiotensin II receptor blockers (ARBs), plain; expanded from C09",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C09D,FALSE,,2,365,"Angiotensin II receptor blockers (ARBs), combinations; expanded from C09",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C09X,FALSE,,2,365,Other agents acting on the renin-angiotensin system; expanded from C09,Prior2016
+hypertension,Hypertension,Circulatory,ICD10,I10,FALSE,,2,365,"Prior I10-I13,I15; first-pass 2026-09-28",Prior2016
+hypertension,Hypertension,Circulatory,ICD10,I11,FALSE,,2,365,"Prior I10-I13,I15; first-pass 2026-09-28",Prior2016
+hypertension,Hypertension,Circulatory,ICD10,I12,FALSE,,2,365,"Prior I10-I13,I15; first-pass 2026-09-28",Prior2016
+hypertension,Hypertension,Circulatory,ICD10,I13,FALSE,,2,365,"Prior I10-I13,I15; first-pass 2026-09-28",Prior2016
+hypertension,Hypertension,Circulatory,ICD10,I15,FALSE,,2,365,"Prior I10-I13,I15; first-pass 2026-09-28",Prior2016
+hypertension,Hypertension,Circulatory,ATC,C09DX04,TRUE,,2,365,EXCLUDE sacubitril/valsartan: authorised only for heart failure (EMA EPAR) (2026-10-02),EMA-Entresto
+hypertension,Hypertension,Circulatory,ATC,C02AC02,TRUE,,2,365,EXCLUDE guanfacine: authorised for ADHD / hypertension in limited settings; not a Danish essential-hypertension marker under C02A. exclude=TRUE (not overlap) (2026-10-05).,regmorbidity
+hypertension,Hypertension,Circulatory,ATC,C02KX,TRUE,,2,365,EXCLUDE other antihypertensives C02KX (e.g. endothelin antagonists for pulmonary arterial hypertension): not essential hypertension. exclude=TRUE (not overlap) (2026-10-05).,regmorbidity

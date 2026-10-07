@@ -22,3 +22,13 @@ A wide data frame: one row per person, one column per condition.
 \description{
 Turn the long result into one column per condition
 }
+\examples{
+long <- data.frame(
+  pnr        = c("a", "a", "b"),
+  condition  = c("diabetes", "ihd", "ihd"),
+  onset_date = as.Date(c("2010-01-01", "2018-01-01", "2012-01-01"))
+)
+
+# One row per person, one onset-date column per condition
+mb_to_wide(long)
+}

@@ -4,15 +4,46 @@
 \alias{mb_count_conditions}
 \title{Count how many of the conditions each person has}
 \usage{
-mb_count_conditions(wide, id_col = "pnr", as_of = NULL)
+mb_count_conditions(
+  wide,
+  id_col = "pnr",
+  as_of = NULL,
+  include_same_day = FALSE,
+  conditions = NULL,
+  indicators = FALSE,
+  verbose = TRUE
+)
 }
 \arguments{
-\item{wide}{Output of \code{\link[=mb_to_wide]{mb_to_wide()}}.}
+\item{wide}{Output of \code{\link[=mb_to_wide]{mb_to_wide()}}, or that table joined onto your study
+population (so people with no conditions are included and count 0).}
 
 \item{id_col}{Person id column name.}
 
-\item{as_of}{Optional date. Only conditions with an onset on or before this
-date are counted, so the index can be read at a point in time.}
+\item{as_of}{Optional. Count only conditions that started before this date.
+One of:
+\itemize{
+\item \code{NULL} (default): count every condition, whenever it started.
+\item one date, the same for everyone, e.g. \code{"2015-01-01"}.
+\item the NAME of a date column in \code{wide}, e.g. \code{"index_date"}, to give each
+row its own date. That column is never counted as a condition.
+\item a vector of dates, one per row of \code{wide}.
+}}
+
+\item{include_same_day}{Also count a condition that started ON the \code{as_of}
+date. \code{FALSE} (default): only conditions that started before it, so a
+diagnosis made on the index date is not counted as already present.}
+
+\item{conditions}{Names of the condition columns to count. \code{NULL}
+(default): every date column except \code{id_col} and the \code{as_of} column. The
+columns used are always printed, so an extra date column (an entry date,
+say) is easy to spot; name the columns here to rule that out.}
+
+\item{indicators}{Replace each condition's onset date with 1 (present at
+\code{as_of}) or 0 (absent), for use as covariates. \code{FALSE} (default) keeps
+the dates.}
+
+\item{verbose}{Print which columns were counted.}
 }
 \value{
 \code{wide} with \code{n_conditions} and \code{multimorbid} added.
@@ -27,7 +58,7 @@ Conditions are counted independently here. Cross-condition exclusions
 an optional stage-2 pass via \code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}}, not baked into
 extract or this counter. There is still no diagnosis+prescription AND
 logic here - that lives in \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}. See
-\code{ASSUMPTIONS_AND_LIMITATIONS.txt} section 7 and \code{TODO.txt} section 1.
+\code{ASSUMPTIONS_AND_LIMITATIONS.txt} section 7.
 
 \code{as_of} counts onsets up to a date but cannot express recovery: once a
 condition starts here, it never ends. The Stata original splits follow-up
@@ -35,3 +66,24 @@ into spells that can close again. That is a different estimand, not an
 approximation of this one.
 }
 
+\examples{
+long <- data.frame(
+  pnr        = c("a", "a", "b"),
+  condition  = c("diabetes", "ihd", "ihd"),
+  onset_date = as.Date(c("2010-01-01", "2018-01-01", "2012-01-01"))
+)
+wide <- mb_to_wide(long)
+
+# The same date for everyone
+mb_count_conditions(wide, as_of = "2015-01-01")
+
+# Each person's own index date. `cohort` stands for YOUR study population
+# (one row per person, with pnr and index_date). Join onto it first, so
+# people with no conditions are included (and count 0).
+cohort <- data.frame(pnr = c("a", "b", "c"),
+                     index_date = as.Date(c("2015-01-01", "2011-01-01",
+                                            "2016-01-01")))
+cohort_with_conditions <- merge(cohort, wide, by = "pnr", all.x = TRUE)
+mb_count_conditions(cohort_with_conditions, as_of = "index_date",
+                    indicators = TRUE)
+}

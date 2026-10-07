@@ -1,0 +1,8 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+immunodeficiency,Immunodeficiency,Hematological,ICD10,D80,FALSE,,1,,Prigge immunodeficiencies. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_immunodef.csv,Prigge2025
+immunodeficiency,Immunodeficiency,Hematological,ICD10,D81,FALSE,,1,,Prigge immunodeficiencies. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_immunodef.csv,Prigge2025
+immunodeficiency,Immunodeficiency,Hematological,ICD10,D82,FALSE,,1,,Prigge immunodeficiencies. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_immunodef.csv,Prigge2025
+immunodeficiency,Immunodeficiency,Hematological,ICD10,D83,FALSE,,1,,Prigge immunodeficiencies. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_immunodef.csv,Prigge2025
+immunodeficiency,Immunodeficiency,Hematological,ICD10,D840,FALSE,,1,,Prigge immunodeficiencies. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_immunodef.csv,Prigge2025
+immunodeficiency,Immunodeficiency,Hematological,ICD10,D848,FALSE,,1,,Prigge immunodeficiencies. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_immunodef.csv,Prigge2025
+immunodeficiency,Immunodeficiency,Hematological,ICD10,D849,FALSE,,1,,Prigge immunodeficiencies. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_immunodef.csv,Prigge2025

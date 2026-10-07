@@ -1,0 +1,67 @@
+group,group_label,group_type,condition,level,subgroup_of,replaces_group,status,note
+heart,Heart disease,coarse,ihd,group,,,built,
+heart,Heart disease,coarse,atrial_fibrillation,group,,,built,
+heart,Heart disease,coarse,heart_failure,group,,,built,
+heart,Heart disease,coarse,heart_valve,group,,,built,
+heart,Heart disease,coarse,pulmonary_hypertension,group,,,built,I27.0 is ICD chapter I and cardiology-managed; the pulmonary key is built on R03 inhaler drugs
+musculoskeletal,Musculoskeletal disease,coarse,connective_tissue,group,,,built,"Group-level key. Default keeps rheumatoid arthritis (M05, M06) inside connective_tissue; with the rheumatoid_arthritis subgroup loaded only M05 and M06 move out"
+musculoskeletal,Musculoskeletal disease,coarse,rheumatoid_arthritis,subgroup,connective_tissue,FALSE,built,"Subgroup of connective_tissue that does not replace it: connective_tissue stays loaded and only M05 and M06 move out, through overlap = rheumatoid_arthritis on those two rows (Sara 2026-10-06)"
+musculoskeletal,Musculoskeletal disease,coarse,spondyloarthritis,group,,,built,"M45 counted here only, never in back_disease"
+musculoskeletal,Musculoskeletal disease,coarse,osteoarthritis,group,,,built,M15-M17 (Koster-Rasmussen 2025)
+musculoskeletal,Musculoskeletal disease,coarse,back_disease,group,,,built,M47 M50 M51 M53 M54; not M45
+musculoskeletal,Musculoskeletal disease,coarse,gout,group,,,built,Chapter M (M10). Joins the musculoskeletal coarse group (Sara 2026-10-06); still its own default key
+musculoskeletal,Musculoskeletal disease,coarse,osteoporosis,group,,,built,Chapter M (M80-M82). Joins the musculoskeletal coarse group (Sara 2026-10-06); still its own default key
+gut,Gut (gastrointestinal) disease,coarse,ulcer,group,,,built,
+gut,Gut (gastrointestinal) disease,coarse,ibd,group,,,built,
+gut,Gut (gastrointestinal) disease,coarse,diverticular,group,,,built,
+gut,Gut (gastrointestinal) disease,coarse,liver,group,,,built,
+gut,Gut (gastrointestinal) disease,coarse,coeliac,group,,,built,
+gut,Gut (gastrointestinal) disease,coarse,chronic_pancreatitis,group,,,built,K86.0 also sits in alcohol.csv
+neurology,Neurological disease,coarse,epilepsy,group,,,built,
+neurology,Neurological disease,coarse,parkinson,group,,,built,
+neurology,Neurological disease,coarse,multiple_sclerosis,group,,,built,
+neurology,Neurological disease,coarse,neuropathy,group,,,built,
+neurology,Neurological disease,coarse,migraine,group,,,built,
+neurology,Neurological disease,coarse,motor_neurone,group,,,built,
+neurology,Neurological disease,coarse,myasthenia,group,,,built,
+neurology,Neurological disease,coarse,cerebral_palsy,group,,,built,"G80 is in the nervous system chapter, not a malformation"
+congenital,Congenital conditions,coarse,down_syndrome,group,,,built,
+congenital,Congenital conditions,coarse,congenital_other,group,,,built,Other major congenital anomalies: Hvidberg 2016 congenital definition (Q00-Q99) minus EUROCAT Guide 1.5 minor anomalies and minus Q90 (own key down_syndrome). Built 2026-10-06
+cancer,Cancer,key,cancer,group,,,built,D45 and D46 stay inside cancer.csv as myeloid neoplasms
+diabetes,Diabetes,key,diabetes,group,,,built,Group-level key (one diabetes key as in Prior). Replaced by diabetes_type1 / diabetes_type2 when those subgroups are loaded
+diabetes,Diabetes,key,diabetes_type1,subgroup,diabetes,TRUE,built,"Subgroup of diabetes (opt-in). Loading it drops the diabetes key; count diabetes OR its subgroups, never both. E12-E14 stay on diabetes only. One type per person is not in the CSV (osdc or RUKS hierarchy, in analysis)"
+diabetes,Diabetes,key,diabetes_type2,subgroup,diabetes,TRUE,built,"Subgroup of diabetes (opt-in). Loading it drops the diabetes key; count diabetes OR its subgroups, never both. E12-E14 stay on diabetes only. One type per person is not in the CSV (osdc or RUKS hierarchy, in analysis)"
+pulmonary,Chronic pulmonary disease,key,pulmonary,group,,,built,Group-level key (one pulmonary key as in Prior). Replaced by asthma / copd when those subgroups are loaded
+pulmonary,Chronic pulmonary disease,key,asthma,subgroup,pulmonary,TRUE,built,Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key; shared R03 drugs are in neither subgroup. Children under 6 and cystic fibrosis rules are not in the CSV
+pulmonary,Chronic pulmonary disease,key,copd,subgroup,pulmonary,TRUE,built,Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key; shared R03 drugs are in neither subgroup. COPD from age 30 and the cystic fibrosis rule are not in the CSV
+thyroid,Thyroid disorder,key,thyroid,group,,,built,"Group-level key (one thyroid key as in Prior). Subgroups planned, not built"
+thyroid,Thyroid disorder,key,hypothyroidism,subgroup,thyroid,TRUE,planned,"Planned subgroup of thyroid; no CSV yet, so mb_codelist() ignores this row"
+thyroid,Thyroid disorder,key,hyperthyroidism,subgroup,thyroid,TRUE,planned,"Planned subgroup of thyroid; no CSV yet, so mb_codelist() ignores this row"
+hypertension,Hypertension,key,hypertension,group,,,built,Risk factor; kept outside heart
+dyslipidemia,Dyslipidaemia,key,dyslipidemia,group,,,built,
+pad,Peripheral artery disease,key,pad,group,,,built,Vascular; kept outside heart
+stroke,Stroke,key,stroke,group,,,built,Vascular; kept outside heart
+allergy,Allergy,key,allergy,group,,,built,
+ckd,Chronic kidney disease,key,ckd,group,,,built,
+prostate,Prostate disorder,key,prostate,group,,,built,
+endometriosis,Endometriosis,key,endometriosis,group,,,built,N80 (Koster-Rasmussen 2025)
+pain,Painful condition,key,pain,group,,,built,Drug-based key
+anemia,Anaemia,key,anemia,group,,,built,
+hiv,HIV/AIDS,key,hiv,group,,,built,
+immunodeficiency,Immunodeficiency,key,immunodeficiency,group,,,built,
+vision,Vision problem,key,vision,group,,,built,
+hearing,Hearing problem,key,hearing,group,,,built,
+psoriasis,Psoriasis,key,psoriasis,group,,,built,
+sleep_apnoea,Sleep apnoea,key,sleep_apnoea,group,,,built,
+cystic_fibrosis,Cystic fibrosis,key,cystic_fibrosis,group,,,built,
+addisons,Addison's disease,key,addisons,group,,,built,
+mood_anxiety,"Mood, stress-related or anxiety disorder",key,mood_anxiety,group,,,built,
+alcohol,Alcohol problem,key,alcohol,group,,,built,
+substance_abuse,Substance abuse,key,substance_abuse,group,,,built,
+anorexia_bulimia,Anorexia/bulimia,key,anorexia_bulimia,group,,,built,
+bipolar,Bipolar affective disorder,key,bipolar,group,,,built,
+schizophrenia,Schizophrenia or schizoaffective disorder,key,schizophrenia,group,,,built,
+dementia,Dementia,key,dementia,group,,,built,
+intellectual_disability,Intellectual disability,key,intellectual_disability,group,,,built,
+autism,Autism,key,autism,group,,,built,
+adhd,ADHD (hyperkinetic disorder),key,adhd,group,,,planned,"Accepted; no CSV yet, so mb_codelist() ignores this row"

@@ -4,8 +4,8 @@ Condition indicators, with dates, from Danish register data - defined in
 **editable CSV code lists** rather than in code.
 
 **What it is:** load your lists, extract onset dates from LPR (diagnoses) and
-LMDB (medications), merge the halves, and summarise ever-after counts (or
-lookback prevalence on raw events).
+LMDB (medications), merge the halves, and summarise ever-after counts or
+point-in-time prevalence (a second extract on the window).
 
 **What it is not:** it computes no score and is not an implementation of the
 Danish Multimorbidity Index or of any other published index. The bundled lists
@@ -30,7 +30,9 @@ On Statistics Denmark (DST), the parquet + DuckDB path also needs **DBI**,
 
 1. **LPR** - **one** combined diagnosis table with person id, ICD code,
    contact date (defaults: `pnr`, `C_DIAG`, `D_INDDTO`). The package does
-   not merge LPR2 / LPR3 / psychiatric tables for you.
+   not merge LPR2 / LPR3 / psychiatric tables for you, but a lazy query
+   over the separate files is enough - see
+   [One diagnosis table from the four LPR files](#one-diagnosis-table-from-the-four-lpr-files).
 2. **LMDB** - person id, **full** ATC, dispensing date (defaults: `pnr`,
    `atc`, `eksd`). Medication extractors **require** `from` (a `Date`).
    There is no silent floor: you must pass it yourself.
@@ -46,25 +48,80 @@ On Statistics Denmark (DST), the parquet + DuckDB path also needs **DBI**,
 3. **Code lists** - call `mb_codelist()` (bundled), or pass your own folder /
    CSV / data frame.
 
-### Bundled code lists (36 conditions)
+### Bundled code lists (58 conditions by default, 63 CSV files)
 
-The package ships **36 CSV files** under `inst/extdata/codelists/` (one file
-per condition). Basenames:
+The package ships **63 CSV files** under `inst/extdata/codelists/` (one file
+per condition key). `mb_codelist()` loads the **58 group-level keys** by
+default:
 
-alcohol, allergy, anemia, anorexia_bulimia, atrial_fibrillation, bipolar,
-cancer, ckd, connective_tissue, dementia, diabetes, diverticular,
-dyslipidemia, epilepsy, gout, hearing, heart_failure, hiv, hypertension,
-ibd, ihd, liver, migraine, multiple_sclerosis, osteoporosis, pad, pain,
-parkinson, prostate, pulmonary, schizophrenia, stroke, substance_abuse,
-thyroid, ulcer, vision.
+addisons, alcohol, allergy, anemia, anorexia_bulimia, atrial_fibrillation,
+autism, back_disease, bipolar, cancer, cerebral_palsy, chronic_pancreatitis,
+ckd, coeliac, congenital_other, connective_tissue, cystic_fibrosis, dementia,
+diabetes, diverticular, down_syndrome, dyslipidemia, endometriosis, epilepsy,
+gout, hearing, heart_failure, heart_valve, hiv, hypertension, ibd, ihd,
+immunodeficiency, intellectual_disability, liver, migraine, mood_anxiety,
+motor_neurone, multiple_sclerosis, myasthenia, neuropathy, osteoarthritis,
+osteoporosis, pad, pain, parkinson, prostate, psoriasis, pulmonary,
+pulmonary_hypertension, schizophrenia, sleep_apnoea, spondyloarthritis,
+stroke, substance_abuse, thyroid, ulcer, vision.
+
+The other 5 files are **subgroups**, loaded only when you ask:
+diabetes_type1, diabetes_type2, asthma, copd, rheumatoid_arthritis.
 
 Typical columns: `condition`, `condition_label`, `category`, `vocab_id`
-(`ATC` or `ICD10`), `code`, `exclude`, `min_prescriptions`, `window_days`,
-`note`. Content is **first-pass ICD + ATC**; psychological distress is
+(`ATC` or `ICD10`), `code`, `exclude`, `overlap`, `min_prescriptions`,
+`window_days`, `note`, `source` (where each code comes from; references in
+the vignette). Content is **first-pass ICD + ATC**; psychological distress is
 archived out of the default set. You usually load everything once with
 `codes <- mb_codelist()`; diagnosis and medication extractors then keep the
 vocabulary they need (ICD vs ATC) internally. Optional filters:
 `conditions = c("hypertension", "diabetes")` to keep named conditions only.
+
+**Groups and subgroups.** Some conditions come at two levels: a group
+(`diabetes`, `pulmonary`, `connective_tissue`) and finer subgroups
+(`diabetes_type1` / `diabetes_type2`, `asthma` / `copd`,
+`rheumatoid_arthritis`). A person is counted under the group **or** under
+its subgroups, never both, so the default load is groups only and
+`subgroups =` swaps subgroups in. Diabetes and pulmonary are replaced by
+their subgroups; `connective_tissue` stays and only hands M05/M06 over to
+`rheumatoid_arthritis`. The table behind this is
+`inst/extdata/condition_groups.csv` (see `mb_condition_groups()`); a folder
+of your own CSVs without that file simply loads every CSV. Validated
+phenotypes, such as [osdc](https://github.com/steno-aarhus/osdc) for
+diabetes type, are out of scope: these are plain code lists.
+
+```r
+# Default: group-level keys only (diabetes, pulmonary, ... ; no subgroups).
+codes <- mb_codelist()
+
+# All subgroups instead of their groups:
+#   diabetes  -> diabetes_type1 + diabetes_type2
+#   pulmonary -> asthma + copd
+#   connective_tissue stays, minus M05/M06, which go to rheumatoid_arthritis
+codes <- mb_codelist(subgroups = TRUE)
+
+# Only the diabetes split; pulmonary and connective_tissue stay as they are.
+codes <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
+
+# Which keys are groups and which are subgroups?
+mb_condition_groups()
+```
+
+Some codes belong to more than one condition. The `overlap` column names the
+condition that owns the code when both are loaded. Example: K70 (alcoholic
+liver disease) sits in alcohol with `overlap = liver`. Load alcohol alone and
+K70 counts as alcohol; load alcohol and liver and it counts only as liver, so
+one diagnosis is never two conditions. Set `resolve_overlaps = FALSE` to keep
+every overlap row (useful when alcohol is the exposure). This is not the same
+as `exclude`, which always removes matching register rows.
+
+```r
+# Default: alcohol alone keeps K70; alcohol + liver drops K70 from alcohol
+mb_codelist(conditions = "alcohol")
+mb_codelist(conditions = c("alcohol", "liver"))
+# Alcohol-as-exposure study that also loads liver: keep both copies
+mb_codelist(conditions = c("alcohol", "liver"), resolve_overlaps = FALSE)
+```
 
 ## On DST: parquet + DuckDB
 
@@ -81,6 +138,10 @@ parquet files under that LMDB folder (typical when years are split into
 subfolders). If everything sits in one flat folder with no subfolders, you can
 use `'.../lmdb/*.parquet'` instead.
 
+All registers must be opened on the **same** connection, because the LPR
+tables are joined to each other below, and a join only works inside one
+connection.
+
 ```r
 library(DBI)
 library(duckdb)
@@ -89,25 +150,38 @@ library(dplyr)
 # 1. Open an empty DuckDB database in memory
 con <- dbConnect(duckdb())
 
-# 2. Point DuckDB at your LMDB parquet files (edit THIS path only)
+# 2. Point DuckDB at each register's parquet files (edit the folder path only)
 #    **  = this folder and every subfolder
 #    *.parquet = every file ending in .parquet
-dbExecute(
-  con,
-  "CREATE VIEW lmdb AS
-   SELECT * FROM read_parquet('E:/workdata/YOUR_PROJECT/cleaned-data/parquet-registers/lmdb/**/*.parquet')"
-)
+register_folder <- "E:/workdata/YOUR_PROJECT/cleaned-data/parquet-registers"
 
-# 3. Get a lazy dplyr table - nothing is loaded into R yet
-lmdb <- tbl(con, "lmdb")
+for (register in c("lmdb", "lpr_adm", "lpr_diag", "lpr_a_kontakt", "lpr_a_diagnose")) {
+  dbExecute(con, paste0(
+    "CREATE VIEW ", register, " AS SELECT * FROM read_parquet('",
+    register_folder, "/", register, "/**/*.parquet')"
+  ))
+}
 
-# Same three steps for LPR, with a different path and view name, e.g.:
-# dbExecute(con, "CREATE VIEW lpr AS SELECT * FROM read_parquet('.../lpr/**/*.parquet')")
-# lpr <- tbl(con, "lpr")
+# 3. Get lazy dplyr tables - nothing is loaded into R yet.
+#    rename_with(tolower): column names differ in case between deliveries.
+lmdb           <- tbl(con, "lmdb")           %>% rename_with(tolower)
+lpr_adm        <- tbl(con, "lpr_adm")        %>% rename_with(tolower)
+lpr_diag       <- tbl(con, "lpr_diag")       %>% rename_with(tolower)
+lpr_a_kontakt  <- tbl(con, "lpr_a_kontakt")  %>% rename_with(tolower)
+lpr_a_diagnose <- tbl(con, "lpr_a_diagnose") %>% rename_with(tolower)
 
 # When finished:
 # dbDisconnect(con, shutdown = TRUE)
 ```
+
+### One diagnosis table from the four LPR files
+
+LPR comes as four files (LPR2 and LPR3, each split into contacts and
+diagnoses), but the package needs one table with person, code and date. You
+do **not** have to save a combined file: a lazy query that joins and stacks
+the four is enough. The code, and what to check before relying on it
+(psychiatry, the LPR2/LPR3 cutover, datetime dates), is in the vignette:
+`vignette("regmorbidity")`, section *Building the LPR table on DST*.
 
 Do **not** feed medication extractors with `duckplyr::read_parquet_duckdb()` or
 `fastreg::read_register()`. `fastreg` is still useful for SAS->parquet setup on
@@ -116,10 +190,10 @@ DST: [fastreg](https://dp-next.github.io/fastreg/).
 ## Recommended workflow
 
 The usual study run is: load lists -> extract diagnoses -> extract medications
-(prefer batch) -> merge -> reshape -> count. Lookback prevalence is optional
-and separate from that run: it needs raw events from the sequential
-extractor, not the batch onset files. How many *conditions* you get depends
-on your CSV code lists, not on the package API.
+(prefer batch) -> merge -> reshape -> count. Point-in-time prevalence is
+optional and separate: re-run batch, and the diagnosis extract, with `from`
+and `to` set to that window, in a fresh outdir. How many *conditions* you
+get depends on your CSV code lists, not on the package API.
 
 **What the onset date is (qualifying event).** Diagnosis: date of the **first**
 matching LPR diagnosis. Medication: date of the dispensing that meets the
@@ -131,22 +205,32 @@ are de-duplicated by default before counting.
 Dates such as `1995-01-01`, `1997-01-01`, `2015-01-01`, and `2018-12-31` in
 the examples below are **placeholders**. Replace them with your study window.
 
+**Your study population: `cohort`.** Some steps below use a data frame called
+`cohort`. The package does not make it: it is **your own** study population,
+built however your study defines it (for example from BEF), with one row per
+person and at least a `pnr` column. If each person has an index date
+(diagnosis, surgery, inclusion), it also has an `index_date` column (a
+`Date`). Any name works; the examples call it `cohort`.
+
 ```r
 library(regmorbidity)
 
 # ---------------------------------------------------------------------------
 # 0. Registers (you supply these)
-#    On DST: open parquet via DuckDB as in the section above -> objects `lpr`
-#    and `lmdb`. Below we assume those already exist.
+#    On DST: `lmdb` comes from the section above. `lpr` is the combined
+#    diagnosis table built in the vignette, section "Building the LPR table
+#    on DST". Below we assume both already exist.
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # 1. Load code lists
-#    Bundled lists live under inst/extdata/codelists/ (36 CSVs). You do NOT
+#    Bundled lists live under inst/extdata/codelists/ (63 CSVs). You do NOT
 #    pass file paths here unless you have your own edited copies.
 #
-#    Default: load ALL bundled rows (ATC + first-pass ICD). Diagnosis and
-#    medication extractors then keep the vocabulary they need themselves.
+#    Default: load the 58 group-level conditions (ATC + first-pass ICD); the
+#    5 subgroups stay out unless you pass subgroups = (see "Groups and
+#    subgroups" above). Diagnosis and medication extractors then keep the
+#    vocabulary they need themselves.
 #
 #    To run every bundled condition:
 codes <- mb_codelist()
@@ -191,22 +275,49 @@ mb_extract_medication_batch(
 )
 
 # ---------------------------------------------------------------------------
-# 4. Merge diagnosis + medication halves (one long data frame)
+# 4. Merge diagnosis + medication halves into one data frame, `long`:
+#    one row per person per condition. Pass the same `codes`: they say which
+#    conditions need both a diagnosis AND a medication (epilepsy).
 # ---------------------------------------------------------------------------
-long <- mb_merge_all("data/dx", "data/rx")
+long <- mb_merge_all("data/dx", "data/rx", codes = codes)
 
 # ---------------------------------------------------------------------------
-# 5. Reshape and count
-#    mb_to_wide: one row per person, one column per condition (onset dates).
-#    mb_count_conditions: same wide table, plus:
-#      - n_conditions  = how many conditions are present as of `as_of`
-#                        (ever after onset: once met, always met)
-#      - multimorbid   = TRUE when n_conditions >= 2
-#    It does NOT list which conditions those are; the onset-date columns from
-#    mb_to_wide already carry that.
+# 5. One row per person, one column per condition (the onset date): `wide`.
+#    Only people with at least one condition are in it.
 # ---------------------------------------------------------------------------
 wide <- mb_to_wide(long)
-mb_count_conditions(wide, as_of = "2015-01-01")  # REPLACE with your as-of date
+
+# ---------------------------------------------------------------------------
+# 6. Join onto YOUR study population and count conditions.
+#    left_join keeps everyone in `cohort`; people with no conditions get NA
+#    dates and count 0. `cohort_with_conditions` is just the name of the
+#    result: your cohort plus one column per condition.
+# ---------------------------------------------------------------------------
+cohort_with_conditions <- dplyr::left_join(cohort, wide, by = "pnr")
+
+# Conditions that started before each person's own index date:
+cohort_with_conditions <- mb_count_conditions(cohort_with_conditions,
+                                              as_of = "index_date")
+
+# Or the same date for everyone:
+# mb_count_conditions(cohort_with_conditions, as_of = "2015-01-01")
+```
+
+**Restricting to a cohort (`ids`).** For a study cohort rather than everyone
+in the register, pass `ids` on the extract call. That is a join against the
+lazy connection, not a written-out id list dumped to disk. The same argument
+works on `mb_extract_diagnosis()`.
+
+```r
+# On DST: lmdb is your LMDB connection. cohort is your study population.
+mb_extract_medication_batch(
+  lmdb,
+  codes  = codes,
+  outdir = "data/rx",
+  from   = as.Date("1997-01-01"),  # required on LMDB
+  to     = as.Date("2018-12-31"),  # optional; not required
+  ids    = cohort$pnr
+)
 ```
 
 **What the count is.** `mb_count_conditions(as_of = )` is ever-after onset:
@@ -217,53 +328,95 @@ count from this package is a different estimand. At a given date it is higher
 than a spell-based figure, and the gap grows with follow-up. State that
 wherever you report the number.
 
-**Lookback prevalence (optional).** `mb_prevalence()` asks whether a
-qualifying record falls in `[as_of - lookback, as_of]`, using the same
-`min_prescriptions` / `window_days` rule as extraction. This is point-in-time
-prevalence. It is still not Prior's spells. `lookback = Inf` reproduces
-`mb_count_conditions(as_of = )`.
+**Point-in-time prevalence (optional).** Re-run the extract with `from` and
+`to` set to the window, in a **fresh** `outdir`. A person in that onset file
+met the rule using only records inside the window. The code list still
+supplies `min_prescriptions` and `window_days`. `from` / `to` do not replace
+them. Dispensings before `from` do not count, including one that would have
+completed a pair whose later half falls inside the window. This is the same
+`from` rule as a study start. It is still not Prior's spells. Ever-after
+(`mb_count_conditions`) on the long extract will be higher, and the gap
+grows with follow-up. Say which figure you reported.
 
-It cannot run on the onset files from step 3. Batch writes onset only. Pass
-the raw matching records from a **sequential** extract with
-`keep_events = TRUE` (one `<condition>_all_events.rds` per condition). Pass
-`min_prescriptions` and `window_days` from that condition's code-list row, or
-the prevalence rule drifts away from extraction. For diagnosis events from
-`mb_extract_diagnosis(keep_events = TRUE)`, use `min_prescriptions = 1`.
-One call per condition. There is no lookback
-column on the code list: you choose it. One year is 365 days, two years 730,
-five years 1825, and `Inf` is ever-after. People with no qualifying record in
-the window are absent. `onset_date` in this result is the qualifying date
-inside the window, which can be later than the person's first-ever onset.
+There is no lookback column on the code list. One year is a window of 365
+days, two years 730, five years 1825. A different window is a different
+extract. `onset_date` here is the first date the rule is met inside the
+window, not the person's first-ever onset.
 
 ```r
-# Separate from steps 2-3. Use a fresh outdir: the batch folder has no
-# raw-event files. `from` is required on LMDB (1997 recommended; see above).
-mb_extract_medication(
+# One-year prevalence at 2015-01-01. Fresh outdir: resume would otherwise
+# keep the ever-after files from steps 2-3. `from` is required on LMDB.
+mb_extract_medication_batch(
   lmdb,
-  codes       = codes,
-  outdir      = "data/rx_events",
-  from        = as.Date("1997-01-01"),
-  to          = as.Date("2018-12-31"),
-  keep_events = TRUE
+  codes  = codes,
+  outdir = "data/rx_prev_2015",
+  from   = as.Date("2014-01-01"),
+  to     = as.Date("2015-01-01")
 )
-
-# Hypertension in the bundled list is 2 dispensings within 365 days.
-# Replace both numbers if you prevalence a different condition.
-disp <- readRDS("data/rx_events/hypertension_all_events.rds")
-mb_prevalence(
-  disp,
-  as_of             = "2015-01-01",  # REPLACE with your index date
-  lookback          = 365,           # days; Inf = ever after onset
-  min_prescriptions = 2,
-  window_days       = 365
-)
+# Diagnoses: mb_extract_diagnosis() with the same from and to.
+# A person in hypertension.rds met the bundled rule (2 within 365 days)
+# on dispensings inside this window.
 ```
 
 Danish register ICD codes often carry a leading **D** (`DI10` in the register
 vs `I10` in published lists). The package normalises both forms before
 matching.
 
-## Batch vs sequential medication methods
+## What you get
+
+Small made-up example: three people with conditions, and person `d` in the
+cohort with none.
+
+**After steps 2-3**, one `.rds` file per condition in each `outdir`, one row
+per person who has the condition. `data/dx/diabetes.rds`:
+
+| pnr | condition | source | onset_date | onset_code | n_records | first_date | last_date |
+|---|---|---|---|---|---|---|---|
+| a | diabetes | diagnosis | 2010-05-01 | E110 | 2 | 2010-05-01 | 2012-03-01 |
+
+`onset_code` is the ICD-10 or ATC code that triggered the onset. `n_records`
+counts the matching days over the whole period.
+
+**After step 4**, `long`: one row per person per condition, both halves
+side by side. `source` says where the onset came from.
+
+| pnr | condition | source | onset_date | icd_date | rx_date | n_icd | n_rx |
+|---|---|---|---|---|---|---|---|
+| a | diabetes | both | 2009-04-02 | 2010-05-01 | 2009-04-02 | 2 | 2 |
+| c | dyslipidemia | medication | 2013-05-01 | NA | 2013-05-01 | NA | 2 |
+| b | heart_failure | diagnosis | 2014-02-01 | 2014-02-01 | NA | 1 | NA |
+
+**After step 5**, `wide`: one row per person, one column per condition,
+named after the condition, holding the onset date. `NA` means the person
+does not have it. Person `d` is not here: no conditions.
+
+| pnr | diabetes | dyslipidemia | heart_failure |
+|---|---|---|---|
+| a | 2009-04-02 | NA | NA |
+| b | NA | NA | 2014-02-01 |
+| c | NA | 2013-05-01 | NA |
+
+**After step 6**, `cohort_with_conditions`: your cohort, now with person `d`,
+plus the count of conditions that started **before** each person's index
+date. The function prints which columns it counted as conditions; check that
+no other date column (an entry or death date, say) is among them, or name
+them with `conditions = c(...)`.
+
+| pnr | index_date | diabetes | dyslipidemia | heart_failure | n_conditions | multimorbid |
+|---|---|---|---|---|---|---|
+| a | 2011-01-01 | 2009-04-02 | NA | NA | 1 | FALSE |
+| b | 2015-01-01 | NA | NA | 2014-02-01 | 1 | FALSE |
+| c | 2016-01-01 | NA | 2013-05-01 | NA | 1 | FALSE |
+| d | 2016-01-01 | NA | NA | NA | 0 | FALSE |
+
+With `indicators = TRUE`, each condition column becomes 1 (present before
+the index date) or 0, ready to use as covariates in a model. A condition
+that starts ON the index date is not counted; `include_same_day = TRUE`
+counts it too. `multimorbid` is `TRUE` when `n_conditions` is 2 or more.
+
+## Batch vs sequential methods
+
+### Medication
 
 Two medication extractors exist on purpose. Prefer **batch** for onset
 studies; keep **sequential** when you need raw events or per-condition
@@ -280,25 +433,37 @@ checkpoints.
 **Why both exist.** Batch does the filtering and onset logic in the lazy
 DuckDB connection *before* `collect()`, so only a small result enters R. That
 is fast and keeps RAM low (on DST, a heavy collect can force the session to
-close). Sequential runs **one condition at a time** when you need more than
-onset - for example every matching dispensing with `keep_events = TRUE` for
-prevalence. Expect more time (and more RAM) if you extract all dispensings
+close). Sequential runs **one condition at a time** when you want
+per-condition checkpoints, or the raw matching rows (`keep_events = TRUE`)
+for debugging. Expect more time (and more RAM) if you extract all dispensings
 rather than onset only. Both write the same onset `.rds` shape, so merge /
-wide / count stay the same either way.
+wide / count stay the same either way. Point-in-time prevalence does not
+need those raw rows: it is batch with `from` / `to` set to the window.
+
+### Diagnoses (option, new)
+
+`mb_extract_diagnosis_batch()` is the same idea for diagnoses: same
+arguments and the same result as `mb_extract_diagnosis()`, from one query
+for all conditions, with only one row per person and condition loaded into
+R. It is new and **has not yet been run on DST**, so the recommended
+workflow above still uses `mb_extract_diagnosis()`. Details in the vignette,
+section *Option: all diagnosis conditions in one query*.
 
 ## Additional functions
 
-- **`mb_extract_medication`** - sequential backup; use when you need
-  `keep_events = TRUE` (prevalence / debug) or per-condition disk checkpoints
-  (see batch vs sequential above).
+- **`mb_extract_medication`** - sequential backup; use for per-condition disk
+  checkpoints, or `keep_events = TRUE` when you need to inspect the raw
+  matching rows (see batch vs sequential above).
+- **`mb_extract_diagnosis_batch`** - option: all diagnosis conditions in one
+  DuckDB query (see above). Not yet run on DST.
 - **`mb_load_conditions`** - load one extract outdir to long (skips
   `*_all_events.rds`); use for medication-only studies.
 
 ## More detail
 
 `vignette("regmorbidity")` - deepening only (assumes you read this README
-first). Use it for directory-form extract, cohort `ids`, sequential extract
-and `keep_events`, prevalence lookback, exclusion timing, code-list QA,
+first). Use it for directory-form extract, sequential extract
+and `keep_events`, windowed prevalence, exclusion timing, code-list QA,
 medication rules, and merge logic (OR / AND). Register chunks there are not
 executed; they assume your DST connections and `mb_codelist()`.
 
@@ -308,5 +473,3 @@ executed; they assume your DST connections and `mb_codelist()`.
 **local working-tree notes** (often gitignored). They are not part of a
 normal GitHub install. If you installed from GitHub, use this README, the
 vignette, and `?help`.
-
-Output is onset-only by default.

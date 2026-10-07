@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+endometriosis,Endometriosis,Urogenital,ICD10,N80,FALSE,,1,,Koster-Rasmussen 2025 Supplemental Material 1 Table A genitourinary group endometriosis N80. https://sage.cnpereading.com/storage/sage/journal/article/COB/2025/COB_2025_15_10.1177_26335565251331182/unzip/ds-cob-10.1177_26335565251331182/sj-pdf-1-cob-10.1177_26335565251331182.pdf,KosterRasmussen2025

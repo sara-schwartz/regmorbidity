@@ -130,8 +130,7 @@ mb_flag_users <- function(data,
 #' everything the function actually does happens here.
 #' @keywords internal
 mb_flag_users_impl <- function(data, code_col, min_prescriptions, window_days,
-                          id_col, date_col, dedupe_same_day, keep_all,
-                          latest = FALSE) {
+                          id_col, date_col, dedupe_same_day, keep_all) {
 
   for (nm in c(id_col, code_col, date_col)) {
     if (!nm %in% names(data)) {
@@ -169,8 +168,7 @@ mb_flag_users_impl <- function(data, code_col, min_prescriptions, window_days,
   users <- mb_onset(dispensings,
                     min_prescriptions = min_prescriptions,
                     window_days       = window_days,
-                    keep_all          = keep_all,
-                    latest            = latest)
+                    keep_all          = keep_all)
 
   data.table::setnames(users, "id", id_col)
   as.data.frame(users, stringsAsFactors = FALSE)
@@ -190,16 +188,8 @@ mb_flag_users_impl <- function(data, code_col, min_prescriptions, window_days,
 #' equal length overlap exactly when their start dates are less than that length
 #' apart, so "2 whose intervals overlap" and "2 within 365 days" are the same
 #' rule.
-#'
-#' @param latest Report the LAST qualifying run instead of the first. Used by
-#'   `mb_prevalence()` only: extraction always wants the true, first-ever
-#'   onset, but a windowed prevalence check wants the most recent evidence,
-#'   not whichever qualifying run happens to be earliest in a widened
-#'   candidate set. Does not change what counts as qualifying, only which
-#'   qualifying run is reported when there is more than one.
 #' @keywords internal
-mb_onset <- function(dt, min_prescriptions, window_days, keep_all = FALSE,
-                     latest = FALSE) {
+mb_onset <- function(dt, min_prescriptions, window_days, keep_all = FALSE) {
 
   n <- as.integer(min_prescriptions)
   if (is.na(n) || n < 1L) n <- 1L
@@ -234,12 +224,9 @@ mb_onset <- function(dt, min_prescriptions, window_days, keep_all = FALSE,
   qualifying <- dt[dt$mb_ok, ]
   if (nrow(qualifying)) {
     # Rows are already in date order, so the first qualifying row per person is
-    # the earliest date the rule was met, and the last is the most recent.
-    # length(x), not .N: .N is only meaningful written directly in a
-    # data.table j-expression, not inside a helper function called from one.
-    pick <- if (latest) function(x) x[length(x)] else function(x) x[1L]
-    onset <- qualifying[, list(onset_date = pick(date),
-                               onset_code = pick(code)), by = "id"]
+    # the earliest date the rule was met.
+    onset <- qualifying[, list(onset_date = date[1L],
+                               onset_code = code[1L]), by = "id"]
     users <- merge(counts, onset, by = "id", all.x = TRUE)
   } else {
     users <- counts
@@ -296,6 +283,19 @@ mb_onset <- function(dt, min_prescriptions, window_days, keep_all = FALSE,
 #'   of per-condition data frames, with the summary attached as an attribute.
 #'   **Always check `summary$status`** - a batch that finished may still contain
 #'   errors.
+#' @examples
+#' # A tiny made-up dispensing register (LMDB-style column names)
+#' lmdb <- data.frame(
+#'   pnr  = c("a", "a", "c", "c"),
+#'   atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+#'   eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+#' )
+#' codes <- mb_codelist(conditions = "diabetes")
+#'
+#' # One condition at a time; same result as mb_extract_medication_batch()
+#' rx <- mb_extract_medication(lmdb, codes = codes, prefilter_col = NULL,
+#'                             from = as.Date("1997-01-01"), verbose = FALSE)
+#' rx$diabetes
 #' @export
 mb_extract_medication <- function(lmdb,
                                conditions       = NULL,
@@ -322,7 +322,10 @@ mb_extract_medication <- function(lmdb,
     stop("Package 'data.table' is required.", call. = FALSE)
   }
 
-  codes <- mb_codelist(codes, vocab = "ATC", validate = TRUE)
+  # A data frame is a finished code list (overlaps already settled by the
+  # mb_codelist() call that made it), so it is not resolved a second time.
+  codes <- mb_codelist(codes, vocab = "ATC",
+                       resolve_overlaps = !is.data.frame(codes), validate = TRUE)
 
   if (is.null(conditions)) {
     conditions <- unique(codes$condition)

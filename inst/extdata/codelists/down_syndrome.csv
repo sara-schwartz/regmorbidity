@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+down_syndrome,Down syndrome,Congenital,ICD10,Q90,FALSE,,1,,Prigge Down syndrome. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_downs.csv,Prigge2025

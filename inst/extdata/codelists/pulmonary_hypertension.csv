@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+pulmonary_hypertension,Primary pulmonary hypertension,Circulatory,ICD10,I270,FALSE,,1,,Prigge primary pulmonary hypertension. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_prim_pulm_htn.csv,Prigge2025

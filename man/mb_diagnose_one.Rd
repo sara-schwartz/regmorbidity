@@ -13,6 +13,8 @@ mb_diagnose_one(
   date_col,
   from,
   to,
+  diag_types = NULL,
+  diagtype_col = "C_DIAGTYPE",
   dedupe_same_day = TRUE,
   keep_events = FALSE,
   ids = NULL

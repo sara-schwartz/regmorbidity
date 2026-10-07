@@ -22,5 +22,9 @@ per-condition isolation only existed in the old driver.
 
 \code{worker(batch)} must return a named list, one entry per
 \code{batch$conditions}, each \verb{list(data = <data frame>, n_rows = , n_persons_any = , n_persons = )}.
+
+Shared by the medication and the diagnosis batch extractors. A batch may
+carry \code{label} (what the progress lines call it) and \code{unit} (what n_rows
+counts); without them it is described as a medication rule-batch.
 }
 \keyword{internal}

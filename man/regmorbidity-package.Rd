@@ -4,7 +4,7 @@
 \name{regmorbidity-package}
 \alias{regmorbidity}
 \alias{regmorbidity-package}
-\title{regmorbidity: comorbidity from Danish register data}
+\title{regmorbidity: condition indicators from Danish register data}
 \description{
 Conditions are defined in editable CSV code lists - one file per condition -
 rather than in code. The package reads those lists, extracts the conditions
@@ -22,10 +22,15 @@ help page.
 \section{Recommended workflow}{
 
 \describe{
-\item{\code{\link[=mb_codelist]{mb_codelist()}}}{load/filter lists (\verb{conditions=}, \verb{vocab=})}
+\item{\code{\link[=mb_codelist]{mb_codelist()}}}{load/filter lists (\verb{conditions=}, \verb{vocab=}).
+Default = group-level keys only; \verb{subgroups=} loads subgroups such as
+diabetes_type1 / diabetes_type2 instead of the group they belong to}
+\item{\code{\link[=mb_condition_groups]{mb_condition_groups()}}}{which keys are groups and which are
+subgroups (reads \code{condition_groups.csv})}
 \item{\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}}{LPR onset}
 \item{\code{\link[=mb_extract_medication_batch]{mb_extract_medication_batch()}}}{preferred medication onset (SQL,
-low RAM)}
+low RAM). Point-in-time prevalence is the same call with \code{from}/\code{to}
+set to the window, in a fresh outdir}
 \item{\code{\link[=mb_merge_all]{mb_merge_all()}}}{combine dx+rx extract directories -> long}
 \item{\code{\link[=mb_to_wide]{mb_to_wide()}} / \code{\link[=mb_count_conditions]{mb_count_conditions()}}}{ever-after counts as of
 a date}
@@ -37,12 +42,13 @@ a date}
 \describe{
 \item{\code{\link[=mb_extract_medication]{mb_extract_medication()}}}{sequential; use when you need
 \code{keep_events=TRUE} or one-condition debug}
+\item{\code{\link[=mb_extract_diagnosis_batch]{mb_extract_diagnosis_batch()}}}{option: all diagnosis conditions
+in one DuckDB query, same result as \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}; not yet
+run on DST}
 \item{\code{\link[=mb_merge_conditions]{mb_merge_conditions()}}}{merge one condition's two data frames
 (in memory)}
 \item{\code{\link[=mb_load_conditions]{mb_load_conditions()}}}{load one extract outdir to long (skips
 \verb{*_all_events.rds}); medication-only studies}
-\item{\code{\link[=mb_prevalence]{mb_prevalence()}}}{lookback prevalence on \strong{raw events}, not
-onset \code{.rds}}
 }
 }
 

@@ -32,3 +32,30 @@ One long data frame, one row per person-condition.
 \description{
 Merge every condition from the two extraction directories
 }
+\examples{
+# A tiny made-up diagnosis register (LPR-style column names)
+lpr <- data.frame(
+  pnr        = c("a", "a", "b"),
+  C_DIAG     = c("DE110", "DE109", "DI500"),
+  D_INDDTO   = as.Date(c("2010-05-01", "2012-03-01", "2015-01-01")),
+  C_DIAGTYPE = c("B", "A", "A")
+)
+# A tiny made-up dispensing register (LMDB-style column names)
+lmdb <- data.frame(
+  pnr  = c("a", "a", "c", "c"),
+  atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+  eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+)
+codes <- mb_codelist(conditions = c("diabetes", "heart_failure"))
+dx_dir <- file.path(tempdir(), "example_dx")
+rx_dir <- file.path(tempdir(), "example_rx")
+
+mb_extract_diagnosis(lpr, codes = codes, outdir = dx_dir, verbose = FALSE)
+mb_extract_medication_batch(lmdb, codes = codes, outdir = rx_dir,
+                            from = as.Date("1997-01-01"), verbose = FALSE)
+
+# One row per person-condition. Pass the same codes you extracted with:
+# they say which conditions need both halves (AND).
+long <- mb_merge_all(dx_dir, rx_dir, codes = codes, verbose = FALSE)
+long
+}

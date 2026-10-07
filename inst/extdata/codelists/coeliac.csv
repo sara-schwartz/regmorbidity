@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+coeliac,Coeliac disease,Gastrointestinal,ICD10,K900,FALSE,,1,,Prigge coeliac disease. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_coeliac.csv,Prigge2025

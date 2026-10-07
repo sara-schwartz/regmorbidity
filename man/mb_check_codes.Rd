@@ -41,3 +41,14 @@ match count (\code{n_dispensings} / \code{found}).
 Not the same as \code{\link[=mb_inspect_code_lengths]{mb_inspect_code_lengths()}}, which reports string lengths of
 code \emph{columns in the register}, not whether list codes hit anything.
 }
+\examples{
+# A tiny made-up dispensing register (LMDB-style column names)
+lmdb <- data.frame(
+  pnr  = c("a", "a", "c", "c"),
+  atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+  eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+)
+# How many register rows each code in the list matches. A code that matches
+# nothing is a typo or a code not in use, not a finding.
+mb_check_codes(lmdb, codes = mb_codelist(conditions = "diabetes"))
+}

@@ -4,24 +4,58 @@
 \alias{mb_codelist}
 \title{Load a code list}
 \usage{
-mb_codelist(x = NULL, vocab = NULL, conditions = NULL, validate = TRUE)
+mb_codelist(
+  x = NULL,
+  vocab = NULL,
+  conditions = NULL,
+  subgroups = FALSE,
+  resolve_overlaps = TRUE,
+  validate = TRUE
+)
 }
 \arguments{
 \item{x}{One of:
 \itemize{
-\item \code{NULL} - the ATC code lists bundled with the package. A starting point,
+\item \code{NULL} - the code lists bundled with the package. A starting point,
 not an authority: revise them for your own study.
-\item a data frame - used as-is.
+\item a data frame - used as-is (no groups or subgroups are applied).
 \item a path to a \code{.csv} file - one table holding every condition.
 \item a path to a directory - every \code{.csv} in it is read and stacked. Use this
 to keep one file per disease. If a file has no \code{condition} column, the
 file name is used as the condition (\code{hypertension.csv} -> "hypertension").
+A \code{condition_groups.csv} inside the folder, or next to it, is read as
+the groups table (see Details), never as a code list.
 }}
 
 \item{vocab}{Optionally keep only one vocabulary, e.g. \code{"ATC"}.}
 
 \item{conditions}{Optional character vector of condition keys to keep
-after load (\code{NULL} = all). Unknown names are an error.}
+after load. \code{NULL} = the default set: every group-level key, no
+subgroups (see Details). Unknown names are an error. If you name a
+subgroup together with the group it replaces, for example
+\code{c("diabetes", "diabetes_type2")}, the group is dropped with a message,
+so one person is never counted twice.}
+
+\item{subgroups}{Which subgroups to load.
+\itemize{
+\item \code{FALSE} (default) - none. Only group-level keys are loaded.
+\item \code{TRUE} - every subgroup. The group keys they replace are dropped
+(\code{diabetes} for \code{diabetes_type1} / \code{diabetes_type2}, \code{pulmonary} for
+\code{asthma} / \code{copd}).
+\item a character vector, e.g. \code{c("diabetes_type1", "diabetes_type2")} -
+just those subgroups, again dropping the group they replace.
+}
+
+When \code{conditions} is also given, \code{TRUE} swaps each group named in
+\code{conditions} for its subgroups, and a character vector is added to
+\code{conditions}. Ignored, with a warning, when there is no groups table.}
+
+\item{resolve_overlaps}{If \code{TRUE} (default), drop any row whose \code{overlap}
+partner is among the conditions loaded in this call. Keeps the row when
+the partner is not loaded, so alcohol alone still carries K70 / K86.0 /
+G62.1 / I42.6. Set \code{FALSE} to keep every row (e.g. alcohol-as-exposure
+studies that also load liver). This is not the same as \code{exclude = TRUE},
+which always removes matching register rows.}
 
 \item{validate}{Run \code{\link[=mb_validate_codelist]{mb_validate_codelist()}} before returning. Leave on
 unless you are deliberately inspecting a broken list.}
@@ -31,4 +65,41 @@ A data frame with the columns described at the top of this file.
 }
 \description{
 Load a code list
+}
+\details{
+\strong{Groups and subgroups.} Some conditions exist at two levels. The
+group-level key is the one Prior counted (\code{diabetes}, \code{pulmonary},
+\code{connective_tissue}); the subgroups are finer keys (\code{diabetes_type1},
+\code{diabetes_type2}, \code{asthma}, \code{copd}, \code{rheumatoid_arthritis}). Count the
+group or its subgroups, never both. Which keys are subgroups is set in
+\code{condition_groups.csv} (bundled: \code{inst/extdata/condition_groups.csv}), with
+columns \code{group}, \code{group_label}, \code{group_type}, \code{condition}, \code{level}
+(\code{group} or \code{subgroup}), \code{subgroup_of}, \code{replaces_group}, \code{status} and
+\code{note}. See \code{\link[=mb_condition_groups]{mb_condition_groups()}}.
+
+\code{rheumatoid_arthritis} is the one subgroup that does not replace its group:
+\code{connective_tissue} stays, and only its M05 and M06 rows move out. That is
+done with the \code{overlap} column (\code{overlap = rheumatoid_arthritis} on those
+two rows), so it happens only when \code{rheumatoid_arthritis} is loaded.
+
+A folder of your own CSVs without a \code{condition_groups.csv} loads every
+condition, as before.
+}
+\examples{
+# Default: every group-level condition, no subgroups
+codes <- mb_codelist()
+length(unique(codes$condition))
+
+# A named subset
+codes <- mb_codelist(conditions = c("diabetes", "epilepsy"))
+codes[, c("condition", "vocab_id", "code")]
+
+# Diabetes split into type 1 and type 2 instead of one diabetes key
+# (the diabetes key itself is dropped, so nobody is counted twice)
+split <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
+"diabetes" \%in\% split$condition   # FALSE
+
+# Alcohol alone keeps organ codes; alcohol + liver drops K70 from alcohol
+alc <- mb_codelist(conditions = "alcohol")
+both <- mb_codelist(conditions = c("alcohol", "liver"))
 }

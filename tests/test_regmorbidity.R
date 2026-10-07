@@ -25,6 +25,9 @@
 # CONTENTS
 #   1. Setup
 #   1. Code lists
+#   1b. Overlap column
+#   1c. Groups and subgroups
+#   1d. congenital_other
 #   2. Validation
 #   3. One CSV per disease
 #   4. The prescription rule
@@ -52,12 +55,14 @@ if (requireNamespace("regmorbidity", quietly = TRUE)) {
   # have to be fetched explicitly here - and R CMD check runs against the
   # INSTALLED package, which is the configuration that catches a missing one.
   for (nm in c("MB_CODELIST_COLS", "mb_run_conditions", "mb_restrict_ids",
-               "mb_lookback_days", "mb_rule_batches", "mb_batch_query",
-               "mb_is_lazy",
+               "mb_rule_batches", "mb_batch_query",
+               "mb_is_lazy", "mb_add_who_code", "mb_diagnosis_batch_query",
                # demoted from export (DECISIONS.md 1.3); suite still covers them.
                # mb_overlap / mb_lookup are public again (2026-09-28) - not listed here.
                "mb_validate_codelist", "mb_condition_logic", "mb_normalize_icd10",
-               "mb_flag_users", "mb_prevalence_all", "mb_compare")) {
+               "mb_flag_users", "mb_compare",
+               # groups/subgroups layer (2026-10-06): raw folder read
+               "mb_codelist_raw")) {
     assign(nm, get(nm, envir = asNamespace("regmorbidity")))
   }
   CODES <- system.file("extdata", "codelists", package = "regmorbidity")
@@ -70,15 +75,35 @@ stopifnot(dir.exists(CODES))
 
 #' Report one check. Deliberately minimal - no testthat dependency, so the suite
 #' runs anywhere R does, including a locked-down analysis server.
+#'
+#' Failures are also counted, so the script can end with an error (see the end
+#' of the file). Without that, R CMD check reports the tests as OK even when a
+#' line says FAIL, because it only looks at whether the script errored.
+n_failed <- 0L
 ok <- function(label, cond) {
+  if (!isTRUE(cond)) n_failed <<- n_failed + 1L
   cat(if (isTRUE(cond)) "  PASS  " else "  FAIL  ", label, "\n")
 }
 # 1. Code lists ----
 
 cat("\n=== 1. code list loads and validates ===\n")
 codes <- mb_codelist(CODES)
-ok("36 conditions (distress archived)", length(unique(codes$condition)) == 36)
-ok("309 rows",      nrow(codes) == 309)
+# 63 bundled CSVs. The default load is group-level keys only (58): the five
+# subgroups (diabetes_type1, diabetes_type2, asthma, copd, rheumatoid_arthritis)
+# are opt-in through subgroups= (condition_groups.csv, Sara 2026-10-06).
+# 58 = 38 (2026-10-02) + 19 keys added in that release + congenital_other.
+# Rows: raw default 594; resolve_overlaps (on by default) drops the 4 alcohol
+# overlap rows K70/K860/G621/I426 because liver, chronic_pancreatitis,
+# neuropathy and heart_failure are all loaded -> 590.
+ok("58 group-level conditions by default (distress archived)",
+   length(unique(codes$condition)) == 58)
+ok("590 rows after default overlap resolution (594 minus 4)",
+   nrow(codes) == 590)
+ok("default load with resolve_overlaps=FALSE is 594 rows",
+   nrow(mb_codelist(CODES, resolve_overlaps = FALSE)) == 594)
+raw_all <- mb_codelist_raw(CODES)
+ok("raw folder read: 63 condition keys, 633 rows",
+   length(unique(raw_all$condition)) == 63 && nrow(raw_all) == 633)
 ok("pain needs 4",  unique(codes$min_prescriptions[codes$condition == "pain"]) == 4)
 ok("window 365",    unique(codes$window_days[codes$condition == "hypertension"]) == 365)
 ok("HTN excludes C02CA (prostate ATC)",
@@ -89,10 +114,28 @@ ok("epilepsy ICD is G40-G41 only",
    identical(sort(unique(codes$code[codes$condition == "epilepsy" &
                                     codes$vocab_id == "ICD10"])),
              c("G40", "G41")))
-ok("heart_failure is I50 only",
-   identical(unique(codes$code[codes$condition == "heart_failure"]), "I50"))
-ok("ckd first-pass is N18 only",
-   identical(unique(codes$code[codes$condition == "ckd"]), "N18"))
+# Widened 2026-10-02 from Prior's I50 alone; see CODELIST_REVIEW.md section 6.
+ok("heart_failure is I50 plus the Prigge/RUKS codes",
+   identical(sort(unique(codes$code[codes$condition == "heart_failure"])),
+             c("I110", "I130", "I132", "I420", "I426", "I427", "I50")))
+# Ambiguous for everyone, so removed by code (EXCLUSION_SCHEMA.md section 4).
+ok("hypertension excludes loop diuretics C03C and sacubitril/valsartan C09DX04",
+   all(c("C03C", "C09DX04") %in%
+       codes$code[codes$condition == "hypertension" & codes$exclude]))
+ok("epilepsy excludes gabapentin N03AX12 and pregabalin N03AX16",
+   all(c("N03AX12", "N03AX16") %in%
+       codes$code[codes$condition == "epilepsy" & codes$exclude]))
+# Every code must say where it came from, so a study can cite it.
+ok("every bundled code has a source",
+   !any(is.na(codes$source) | !nzchar(codes$source)))
+# GLP-1 and SGLT2 drugs are prescribed without diabetes (RUKS 2024, osdc).
+ok("diabetes excludes GLP-1 RA, dapagliflozin, empagliflozin, tirzepatide",
+   all(c("A10BJ", "A10BK01", "A10BK03", "A10BX16") %in%
+       codes$code[codes$condition == "diabetes" & codes$exclude]))
+# Prior's N03/N11 and Prigge's hypertensive kidney codes; N19 left out on purpose.
+ok("ckd is N18, N03, N11 and I12.0/I13.1/I13.2, without N19",
+   identical(sort(unique(codes$code[codes$condition == "ckd"])),
+             c("I120", "I131", "I132", "N03", "N11", "N18")))
 ok("mb_codelist(conditions=) keeps named conditions",
    identical(sort(unique(mb_codelist(CODES, conditions = c("pain", "migraine"))$condition)),
              c("migraine", "pain")))
@@ -120,6 +163,259 @@ ok("C09AA05 still counts as hypertension",
    "y" %in% c02ca_htn$pnr)
 ok("C02CA01 still counts as prostate",
    "x" %in% c02ca_pros$pnr)
+# 1b. Overlap column ----
+
+cat("\n=== 1b. overlap column ===\n")
+# Alcohol alone: partner set is only "alcohol", so organ-owned codes stay.
+alc_alone <- mb_codelist(CODES, conditions = "alcohol")
+alc_codes <- alc_alone$code[alc_alone$condition == "alcohol"]
+ok("alcohol alone keeps K70, K860, G621, I426",
+   all(c("K70", "K860", "G621", "I426") %in% alc_codes))
+
+# Alcohol + liver: only K70 is owned by a loaded partner.
+alc_liver <- mb_codelist(CODES, conditions = c("alcohol", "liver"))
+alc_with_liver <- alc_liver$code[alc_liver$condition == "alcohol"]
+ok("alcohol+liver drops K70 from alcohol",
+   !"K70" %in% alc_with_liver)
+ok("alcohol+liver keeps K860, G621, I426 on alcohol",
+   all(c("K860", "G621", "I426") %in% alc_with_liver))
+ok("alcohol+liver still has K70 on liver",
+   "K70" %in% alc_liver$code[alc_liver$condition == "liver"])
+
+# All four partners loaded: every alcohol overlap row is dropped.
+partners <- c("alcohol", "liver", "chronic_pancreatitis", "neuropathy",
+              "heart_failure")
+alc_all <- mb_codelist(CODES, conditions = partners)
+alc_after <- alc_all$code[alc_all$condition == "alcohol"]
+ok("alcohol+all partners drops K70, K860, G621, I426 from alcohol",
+   !any(c("K70", "K860", "G621", "I426") %in% alc_after))
+
+# resolve_overlaps = FALSE keeps every alcohol overlap row even with partners.
+alc_keep <- mb_codelist(CODES, conditions = partners, resolve_overlaps = FALSE)
+ok("resolve_overlaps=FALSE keeps all four alcohol overlap codes",
+   all(c("K70", "K860", "G621", "I426") %in%
+       alc_keep$code[alc_keep$condition == "alcohol"]))
+
+# A finished data frame is never re-resolved: passing the resolve_overlaps=FALSE
+# frame back in keeps the rows (internal callers rely on this).
+ok("a data frame passed back in keeps its overlap rows",
+   all(c("K70", "K860", "G621", "I426") %in%
+       mb_codelist(alc_keep, resolve_overlaps = FALSE)$code))
+
+# Validation: a space in overlap is not a legal condition key.
+bad_ov <- data.frame(
+  condition = c("a", "a"),
+  vocab_id = c("ICD10", "ICD10"),
+  code = c("X01", "X02"),
+  exclude = c(FALSE, FALSE),
+  overlap = c("", "bad partner"),
+  min_prescriptions = c(1L, 1L),
+  window_days = c(NA_integer_, NA_integer_),
+  stringsAsFactors = FALSE
+)
+ok("overlap with a space fails validation",
+   inherits(try(mb_validate_codelist(bad_ov, quiet = TRUE), silent = TRUE),
+            "try-error"))
+
+# exclude=TRUE rows added for psoriasis / hypertension (not overlap).
+ok("psoriasis has L405 as exclude=TRUE",
+   any(codes$condition == "psoriasis" & codes$code == "L405" & codes$exclude))
+ok("hypertension has C02AC02 as exclude=TRUE",
+   any(codes$condition == "hypertension" & codes$code == "C02AC02" &
+       codes$exclude))
+ok("hypertension has C02KX as exclude=TRUE",
+   any(codes$condition == "hypertension" & codes$code == "C02KX" &
+       codes$exclude))
+# 1c. Groups and subgroups ----
+
+cat("\n=== 1c. groups and subgroups ===\n")
+# Two levels only. A person is counted under a group OR under its subgroups,
+# never both (Sara 2026-10-06). condition_groups.csv drives the choice.
+SUBGROUPS <- c("diabetes_type1", "diabetes_type2", "asthma", "copd",
+               "rheumatoid_arthritis")
+keys_of <- function(x) sort(unique(x$condition))
+
+# Default: groups only. No subgroup key is loaded; the groups they belong to are.
+ok("default load has no subgroup keys",
+   !any(SUBGROUPS %in% codes$condition))
+ok("default load keeps diabetes, pulmonary and connective_tissue",
+   all(c("diabetes", "pulmonary", "connective_tissue") %in% codes$condition))
+ok("default connective_tissue still has M05 and M06 (RA not loaded)",
+   all(c("M05", "M06") %in%
+       codes$code[codes$condition == "connective_tissue"]))
+
+# subgroups = TRUE: every built subgroup in; diabetes and pulmonary out
+# (their subgroups replace them); connective_tissue stays but loses M05/M06
+# through overlap=rheumatoid_arthritis.
+sub_all <- mb_codelist(CODES, subgroups = TRUE)
+ok("subgroups=TRUE: 61 conditions, 605 rows",
+   length(unique(sub_all$condition)) == 61 && nrow(sub_all) == 605)
+ok("subgroups=TRUE loads all five subgroups",
+   all(SUBGROUPS %in% sub_all$condition))
+ok("subgroups=TRUE drops diabetes and pulmonary",
+   !any(c("diabetes", "pulmonary") %in% sub_all$condition))
+ok("subgroups=TRUE keeps connective_tissue",
+   "connective_tissue" %in% sub_all$condition)
+ok("subgroups=TRUE: connective_tissue has no M05/M06",
+   !any(c("M05", "M06") %in%
+        sub_all$code[sub_all$condition == "connective_tissue"]))
+ok("subgroups=TRUE: M05/M06 counted under rheumatoid_arthritis",
+   identical(sort(sub_all$code[sub_all$condition == "rheumatoid_arthritis"]),
+             c("M05", "M06")))
+ok("subgroups=TRUE: no ICD/ATC code row is in both a group and its subgroup",
+   !length(intersect(sub_all$code[sub_all$condition == "connective_tissue"],
+                     sub_all$code[sub_all$condition == "rheumatoid_arthritis"])))
+
+# A character vector picks named subgroups only. diabetes_type1 alone
+# replaces diabetes (replaces_group = TRUE) and nothing else changes.
+t1 <- mb_codelist(CODES, subgroups = "diabetes_type1")
+ok("subgroups='diabetes_type1': type1 in, diabetes and type2 out",
+   "diabetes_type1" %in% t1$condition &&
+   !any(c("diabetes", "diabetes_type2") %in% t1$condition))
+ok("subgroups='diabetes_type1': pulmonary untouched",
+   "pulmonary" %in% t1$condition && !any(c("asthma", "copd") %in% t1$condition))
+t1_only <- mb_codelist(CODES, conditions = "diabetes_type1")
+ok("conditions='diabetes_type1' loads just that key",
+   identical(keys_of(t1_only), "diabetes_type1"))
+
+# Naming both a group and its subgroup: the group is dropped, with a message.
+both_msg <- NULL
+both <- withCallingHandlers(
+  mb_codelist(CODES, conditions = c("diabetes", "diabetes_type2")),
+  message = function(m) {
+    both_msg <<- c(both_msg, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  })
+ok("c('diabetes','diabetes_type2') never double counts: diabetes dropped",
+   identical(keys_of(both), "diabetes_type2"))
+ok("dropping the group says so in a message",
+   any(grepl("dropped 'diabetes'", both_msg, fixed = TRUE)))
+# conditions + subgroups = TRUE: subgroups of the named groups come in.
+dm_sub <- mb_codelist(CODES, conditions = "diabetes", subgroups = TRUE)
+ok("conditions='diabetes', subgroups=TRUE gives type1 + type2, no diabetes",
+   identical(keys_of(dm_sub), c("diabetes_type1", "diabetes_type2")))
+# RA is not a replacing subgroup: naming both keeps both, minus M05/M06.
+ra_ct <- mb_codelist(CODES, conditions = c("connective_tissue",
+                                           "rheumatoid_arthritis"))
+ok("connective_tissue + rheumatoid_arthritis keeps both keys",
+   identical(keys_of(ra_ct), c("connective_tissue", "rheumatoid_arthritis")))
+ok("... and M05/M06 sit only under rheumatoid_arthritis",
+   !any(c("M05", "M06") %in% ra_ct$code[ra_ct$condition == "connective_tissue"]))
+ok("subgroups= rejects an unknown key",
+   inherits(try(mb_codelist(CODES, subgroups = "not_a_subgroup"), silent = TRUE),
+            "try-error"))
+ok("subgroups= rejects a group key",
+   inherits(try(mb_codelist(CODES, subgroups = "diabetes"), silent = TRUE),
+            "try-error"))
+
+# Subgroup code content (carried over from the donor fine-layer tests).
+fine <- mb_codelist(CODES, conditions = SUBGROUPS)
+fcodes <- function(k, excl = FALSE) {
+  sort(unique(fine$code[fine$condition == k & fine$exclude == excl]))
+}
+ok("diabetes_type1 is E10 + A10A only (no A10B)",
+   identical(fcodes("diabetes_type1"), c("A10A", "E10")))
+ok("diabetes_type1 excludes insulin + GLP-1 fixed combinations",
+   identical(fcodes("diabetes_type1", TRUE), c("A10AE54", "A10AE56", "A10AE57")))
+# Sara 2026-10-06: the three insulin + GLP-1 combinations count as type 2.
+ok("diabetes_type2 is E11 + A10B + A10AE54/56/57 (no other A10A, no E12-E14)",
+   identical(fcodes("diabetes_type2"),
+             c("A10AE54", "A10AE56", "A10AE57", "A10B", "E11")))
+ok("diabetes_type2 has the same excludes as the group",
+   identical(fcodes("diabetes_type2", TRUE),
+             sort(unique(codes$code[codes$condition == "diabetes" & codes$exclude]))))
+ok("diabetes subgroups use the group rule (2 in 365 days)",
+   all(fine$min_prescriptions[grepl("^diabetes_", fine$condition)] == 2) &&
+   all(fine$window_days[grepl("^diabetes_", fine$condition)] == 365))
+ok("asthma is J45, J46, R03DC03, R03AL12",
+   identical(fcodes("asthma"), c("J45", "J46", "R03AL12", "R03DC03")))
+ok("copd has J40-J44 and roflumilast, no shared tiotropium R03BB04",
+   all(c("J40", "J41", "J42", "J43", "J44", "R03DX07") %in% fcodes("copd")) &&
+   !"R03BB04" %in% fcodes("copd"))
+ok("no R03 code is in both asthma and copd",
+   !length(intersect(fcodes("asthma"), fcodes("copd"))))
+ok("rheumatoid_arthritis is M05-M06 only",
+   identical(fcodes("rheumatoid_arthritis"), c("M05", "M06")))
+ok("groups unchanged: pulmonary still R03A-R03D + J40-J46",
+   identical(sort(unique(codes$code[codes$condition == "pulmonary"])),
+             c("J40", "J41", "J42", "J43", "J44", "J45", "J46",
+               "R03A", "R03B", "R03C", "R03D")))
+
+# condition_groups.csv itself.
+grp <- mb_condition_groups(CODES)
+ok("mb_condition_groups() returns the table",
+   is.data.frame(grp) && nrow(grp) > 0)
+ok("condition_groups.csv level is group or subgroup",
+   all(grp$level %in% c("group", "subgroup")))
+ok("every built row has a CSV; planned rows may not",
+   all(grp$available[grp$status == "built"]))
+ok("the five subgroups are level = subgroup",
+   setequal(grp$condition[grp$level == "subgroup" & grp$available], SUBGROUPS))
+ok("gout and osteoporosis are in the musculoskeletal coarse group",
+   all(c("gout", "osteoporosis") %in%
+       grp$condition[grp$group == "musculoskeletal"]))
+ok("subgroup_of names a bundled group for every built subgroup",
+   all(grp$subgroup_of[grp$level == "subgroup" & grp$available] %in%
+       raw_all$condition))
+
+# A custom folder without condition_groups.csv loads everything, no error.
+cust <- file.path(tempdir(), "custom_no_groups")
+unlink(cust, recursive = TRUE)
+dir.create(cust)
+for (k in c("diabetes", "diabetes_type1", "pulmonary", "asthma")) {
+  file.copy(file.path(CODES, paste0(k, ".csv")), cust)
+}
+cust_cl <- mb_codelist(cust)
+ok("custom folder without condition_groups.csv loads every CSV",
+   identical(keys_of(cust_cl),
+             c("asthma", "diabetes", "diabetes_type1", "pulmonary")))
+cust_msg <- NULL
+withCallingHandlers(
+  invisible(mb_condition_groups(cust)),
+  message = function(m) {
+    cust_msg <<- c(cust_msg, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  })
+ok("mb_condition_groups() on a folder without the file says so",
+   is.null(suppressMessages(mb_condition_groups(cust))) && length(cust_msg) > 0)
+# 1d. congenital_other ----
+
+cat("\n=== 1d. congenital_other ===\n")
+# Hvidberg 2016 Q chapter minus EUROCAT minor anomalies (Sara 2026-10-06).
+cong <- mb_codelist(CODES, conditions = "congenital_other")
+ok("congenital_other loads (84 include + 83 exclude rows)",
+   nrow(cong) == 167 && sum(!cong$exclude) == 84 && sum(cong$exclude) == 83)
+ok("congenital_other has no Q90 (Down syndrome has its own key)",
+   !any(startsWith(cong$code, "Q90")))
+ok("congenital_other has no G80 (cerebral palsy is not congenital)",
+   !any(startsWith(cong$code, "G80")))
+ok("Q250 and Q256 are exclude=TRUE for everyone (Sara 2026-10-07)",
+   all(c("Q250","Q256") %in% cong$code[cong$exclude]) &&
+   !any(cong$code[!cong$exclude] %in% c("Q250","Q256")))
+ok("congenital_other leaves out the whole minor codes Q53 and Q95",
+   !any(cong$code %in% c("Q53", "Q95")))
+ok("congenital_other is ICD10 only, one record is enough",
+   all(cong$vocab_id == "ICD10") && all(cong$min_prescriptions == 1))
+ok("every congenital_other row cites a source and a note",
+   all(nzchar(cong$source)) && all(nzchar(cong$note)))
+ok("every exclude row sits under an included 3-character code",
+   all(substr(cong$code[cong$exclude], 1, 3) %in% cong$code[!cong$exclude]))
+ok("no other bundled condition shares a Q code with congenital_other",
+   !any(startsWith(raw_all$code[raw_all$condition != "congenital_other" &
+                                raw_all$condition != "down_syndrome"], "Q")))
+# A minor anomaly on its own does not count; a major code does.
+cong_lpr <- data.frame(
+  pnr = c("minor_only", "major", "major"),
+  C_DIAG = c("DQ170", "DQ170", "DQ210"),
+  D_INDDTO = as.Date(c("2010-01-01", "2010-01-01", "2011-06-01")),
+  stringsAsFactors = FALSE)
+cong_hit <- mb_extract_diagnosis(cong_lpr, codes = cong,
+                                 verbose = FALSE)$congenital_other
+ok("an isolated EUROCAT minor anomaly (Q17.0) does not count",
+   !"minor_only" %in% cong_hit$pnr)
+ok("a person with a major anomaly (Q21.0) counts",
+   "major" %in% cong_hit$pnr)
+
 # 2. Validation ----
 
 cat("\n=== 2. validation catches silent mistakes ===\n")
@@ -268,6 +564,73 @@ ok("each person has 1 condition", all(cnt$n_conditions == 1))
 ok("nobody multimorbid", !any(cnt$multimorbid))
 cnt_early <- mb_count_conditions(wide, id_col = "pnr", as_of = "2010-01-15")
 ok("as_of excludes later onsets", sum(cnt_early$n_conditions) == 0)
+
+## 9b. a date per person (index date) ----
+# The bug this section exists for: joined onto a cohort, the old function
+# counted EVERY non-id column as a condition, so the index date itself (and
+# sex, age, ...) each added one to everyone's count, with no error.
+cat("\n=== 9b. mb_count_conditions with an index date per person ===\n")
+idx_long <- data.frame(
+  pnr        = c("a", "a", "b"),
+  condition  = c("diabetes", "ihd", "ihd"),
+  onset_date = as.Date(c("2010-01-01", "2018-01-01", "2015-01-01")),
+  stringsAsFactors = FALSE
+)
+idx_cohort <- data.frame(
+  pnr        = c("a", "b", "c"),
+  sex        = c(1, 2, 1),
+  index_date = as.Date(c("2015-01-01", "2015-01-01", "2016-01-01")),
+  stringsAsFactors = FALSE
+)
+idx_wide <- merge(idx_cohort, mb_to_wide(idx_long), by = "pnr", all.x = TRUE)
+idx_cnt <- mb_count_conditions(idx_wide, as_of = "index_date", verbose = FALSE)
+idx_n <- setNames(idx_cnt$n_conditions, idx_cnt$pnr)
+
+ok("index_date and sex are not counted as conditions (regression)",
+   idx_n[["a"]] == 1 && idx_n[["c"]] == 0)
+ok("a person with no conditions counts 0, not NA",
+   idx_n[["c"]] == 0)
+ok("onset ON the index date is not counted by default (strictly before)",
+   idx_n[["b"]] == 0)
+ok("include_same_day = TRUE counts an onset on the index date",
+   mb_count_conditions(idx_wide, as_of = "index_date", include_same_day = TRUE,
+                       verbose = FALSE)$n_conditions[idx_wide$pnr == "b"] == 1)
+ok("each row uses its own date: a later onset (2018) is not counted for a",
+   idx_n[["a"]] == 1)
+
+idx_ind <- mb_count_conditions(idx_wide, as_of = "index_date",
+                               indicators = TRUE, verbose = FALSE)
+ok("indicators = TRUE gives 0/1 per condition as of the index date",
+   identical(idx_ind$diabetes, c(1L, 0L, 0L)) &&
+     identical(idx_ind$ihd, c(0L, 0L, 0L)))
+
+ok("the same person twice with two index dates gives two answers",
+   identical(mb_count_conditions(
+     data.frame(pnr = c("a", "a"),
+                index_date = as.Date(c("2012-01-01", "2019-01-01")),
+                diabetes = as.Date("2010-01-01"), ihd = as.Date("2018-01-01")),
+     as_of = "index_date", verbose = FALSE)$n_conditions, c(1, 2)))
+
+idx_na <- idx_wide
+idx_na$index_date[idx_na$pnr == "c"] <- NA
+ok("a missing index date gives NA, not 0",
+   is.na(mb_count_conditions(idx_na, as_of = "index_date",
+                             verbose = FALSE)$n_conditions[idx_na$pnr == "c"]))
+
+ok("conditions = names exactly which columns are counted",
+   all(mb_count_conditions(idx_wide, as_of = "index_date",
+                           conditions = "diabetes",
+                           verbose = FALSE)$n_conditions == c(1, 0, 0)))
+ok("a count table (no date columns) is an error, not a wrong count",
+   inherits(tryCatch(mb_count_conditions(
+     mb_to_wide(transform(idx_long, n_records = 1L), value = "n_records"),
+     verbose = FALSE), error = function(e) e), "error"))
+ok("as_of of the wrong length is an error",
+   inherits(tryCatch(mb_count_conditions(idx_wide,
+                                         as_of = as.Date(c("2015-01-01",
+                                                           "2016-01-01")),
+                                         verbose = FALSE),
+                     error = function(e) e), "error"))
 # 10. flag_users() ----
 
 cat("\n=== 10. flag_users() keeps Jie's calling convention ===\n")
@@ -311,7 +674,9 @@ cat("\n=== 14. stage-1 prefixes still reproduce dgt_medication.R ===\n")
 # Jie's atc2 pattern, the pushed-down filter silently drops rows the codes
 # should have caught. Lock the mapping down.
 jie_atc2 <- list(
-  hypertension = "C02|C03|C04|C07|C08|C09", dyslipidemia = "C10",
+  # C04 left Jie's pattern when C04A (peripheral vasodilators) became an
+  # exclude row in the 2026-10-02 review (hypertension.csv, CODELIST_REVIEW.md).
+  hypertension = "C02|C03|C07|C08|C09", dyslipidemia = "C10",
   ihd = "C01", diabetes = "A10", thyroid = "H03", pulmonary = "R03",
   allergy = "R06|R01", prostate = "C02|G04", osteoporosis = "M05|G03|H05",
   pain = "N02|M01|M02", migraine = "N02", epilepsy = "N03",
@@ -422,6 +787,208 @@ ok("D86 written without the D prefix still matches DD86",
 ok("DI10 not picked up by either condition",
    !"c" %in% c(dx$hf$pnr, dx$connective$pnr))
 
+## 17b. diag_types filters BEFORE the first diagnosis is found ----
+# The reason the filter is an argument and not left to the user: person a's
+# first heart-failure record is a secondary (B) diagnosis in 2001, the first
+# action (A) diagnosis comes in 2005. Filtering the output for type A would
+# have nothing to filter - the output only keeps the 2001 record.
+cat("\n=== 17b. diag_types ===\n")
+typed_lpr <- data.frame(
+  pnr        = c("a", "a", "b", "c"),
+  C_DIAG     = c("DI509", "DI500", "DI500", "DI500"),
+  D_INDDTO   = as.Date(c("2001-01-01", "2005-03-01", "2003-03-03", "2004-04-04")),
+  C_DIAGTYPE = c("B", "A", "G", NA),
+  stringsAsFactors = FALSE
+)
+hf_only <- dx_codes[dx_codes$condition == "hf", ]
+
+typed_all <- mb_extract_diagnosis(typed_lpr, codes = hf_only, verbose = FALSE)$hf
+ok("diag_types = NULL keeps every type, including NA",
+   setequal(typed_all$pnr, c("a", "b", "c")))
+ok("diag_types = NULL: onset is the first diagnosis of any type",
+   typed_all$onset_date[typed_all$pnr == "a"] == as.Date("2001-01-01"))
+
+typed_a <- mb_extract_diagnosis(typed_lpr, codes = hf_only, diag_types = "A",
+                                verbose = FALSE)$hf
+ok("diag_types = 'A': onset moves to the first A diagnosis, not the earlier B",
+   identical(typed_a$pnr, "a") &&
+     typed_a$onset_date == as.Date("2005-03-01"))
+
+typed_ab <- mb_extract_diagnosis(typed_lpr, codes = hf_only,
+                                 diag_types = c("A", "B"), verbose = FALSE)$hf
+ok("diag_types = c('A','B') drops G and missing types",
+   identical(typed_ab$pnr, "a") && typed_ab$n_records == 2)
+
+ok("diag_types without the type column is an error naming the column",
+   grepl("C_DIAGTYPE", tryCatch(
+     mb_extract_diagnosis(lpr, codes = hf_only, diag_types = "A",
+                          verbose = FALSE),
+     error = conditionMessage)))
+ok("without diag_types the type column is not required",
+   is.list(mb_extract_diagnosis(lpr, codes = hf_only, verbose = FALSE)))
+ok("diag_types must be character",
+   inherits(tryCatch(mb_extract_diagnosis(typed_lpr, codes = hf_only,
+                                          diag_types = 1, verbose = FALSE),
+                     error = function(e) e), "error"))
+
+renamed_lpr <- typed_lpr
+names(renamed_lpr)[names(renamed_lpr) == "C_DIAGTYPE"] <- "diag_kode_type"
+typed_renamed <- mb_extract_diagnosis(renamed_lpr, codes = hf_only,
+                                      diag_types = "A",
+                                      diagtype_col = "diag_kode_type",
+                                      verbose = FALSE)$hf
+ok("diagtype_col reads the type from another column name",
+   identical(typed_renamed$pnr, "a"))
+
+if (requireNamespace("DBI", quietly = TRUE) &&
+    requireNamespace("duckdb", quietly = TRUE) &&
+    requireNamespace("dbplyr", quietly = TRUE)) {
+  con17 <- DBI::dbConnect(duckdb::duckdb())
+  DBI::dbWriteTable(con17, "typed_lpr", typed_lpr)
+  typed_lazy <- mb_extract_diagnosis(dplyr::tbl(con17, "typed_lpr"),
+                                     codes = hf_only, diag_types = "A",
+                                     verbose = FALSE)$hf
+  ok("diag_types gives the same answer on a lazy DuckDB table",
+     identical(typed_lazy$pnr, "a") &&
+       typed_lazy$onset_date == as.Date("2005-03-01"))
+  DBI::dbDisconnect(con17, shutdown = TRUE)
+} else {
+  cat("  SKIP   duckdb/dbplyr not installed - lazy diag_types check skipped\n")
+}
+
+
+## 17c. mb_extract_diagnosis_batch() gives the same answer ----
+# The batch function must be a faster route to the SAME result, never a
+# different definition. Every test here runs both functions on the same data
+# and requires identical output, on a data frame and on DuckDB.
+cat("\n=== 17c. mb_extract_diagnosis_batch ===\n")
+bx_lpr <- data.frame(
+  pnr        = c("a", "a", "a", "b", "b", "c", "d", "e", "f", "f", "g", NA, "h"),
+  C_DIAG     = c("DE109", "DE100", "DE110", "DI500", "DI509", "DD86", "DE10",
+                 "DI10", "DE11.9", "DE119", "I501", "DE10", "DE10"),
+  D_INDDTO   = as.Date(c("2005-01-01", "2005-01-01", "2007-03-03",
+                         "2010-01-01", "2009-01-01", "2011-01-01",
+                         "2012-02-02", "2000-01-01", "2013-01-01",
+                         "2013-01-01", "2014-01-01", "2015-01-01", NA)),
+  C_DIAGTYPE = c("A", "B", "A", "A", "B", "A", "G", "A", "A", "A", "B", "A", "A"),
+  stringsAsFactors = FALSE
+)
+# Both code conventions, an exclude code, and a condition nobody has
+bx_codes <- data.frame(
+  condition = c("dm", "dm", "hf", "hf", "sarc", "stroke"),
+  vocab_id  = "ICD10",
+  code      = c("E10", "DE11", "I50", "I509", "D86", "I63"),
+  exclude   = c(FALSE, FALSE, FALSE, TRUE, FALSE, FALSE),
+  stringsAsFactors = FALSE
+)
+same_result <- function(x, y) {
+  identical(sort(names(x)), sort(names(y))) &&
+    all(vapply(names(x), function(k)
+      isTRUE(all.equal(x[[k]], y[[k]], check.attributes = FALSE)),
+      logical(1)))
+}
+bx_settings <- list(
+  "defaults"            = list(),
+  "dedupe_same_day = F" = list(dedupe_same_day = FALSE),
+  "diag_types = A"      = list(diag_types = "A"),
+  "from / to"           = list(from = as.Date("2006-01-01"),
+                               to   = as.Date("2013-01-01")),
+  "ids"                 = list(ids = c("a", "f", "zz"))
+)
+for (nm in names(bx_settings)) {
+  args <- c(list(bx_lpr, codes = bx_codes, verbose = FALSE), bx_settings[[nm]])
+  ok(paste("batch = one-at-a-time on a data frame:", nm),
+     same_result(do.call(mb_extract_diagnosis, args),
+                 do.call(mb_extract_diagnosis_batch, args)))
+}
+
+bx_res <- mb_extract_diagnosis_batch(bx_lpr, codes = bx_codes, verbose = FALSE)
+ok("exclude code I509 is dropped: b's onset is the 2010 I500, not the 2009 I509",
+   bx_res$hf$onset_date[bx_res$hf$pnr == "b"] == as.Date("2010-01-01"))
+ok("rows with no id or no date are dropped",
+   !any(is.na(bx_res$dm$pnr)) && !"h" %in% bx_res$dm$pnr)
+ok("a condition nobody has gives an empty, correctly-shaped table",
+   nrow(bx_res$stroke) == 0 &&
+     identical(names(bx_res$stroke), names(bx_res$dm)))
+
+if (requireNamespace("DBI", quietly = TRUE) &&
+    requireNamespace("duckdb", quietly = TRUE) &&
+    requireNamespace("dbplyr", quietly = TRUE)) {
+  conbx <- DBI::dbConnect(duckdb::duckdb())
+  DBI::dbWriteTable(conbx, "bx_lpr", bx_lpr)
+  bx_lazy <- dplyr::tbl(conbx, "bx_lpr")
+
+  ## the WHO-form rewrite in SQL equals mb_normalize_icd10()
+  who_cases <- c("DE109", "de10.9", "DD86", "D86", "DI 500", "E11", "DA01",
+                 "DZ", "D", "", NA, "dd86", "D.E10")
+  DBI::dbWriteTable(conbx, "who_cases", data.frame(mb_raw = who_cases))
+  who_sql <- dplyr::collect(mb_add_who_code(dplyr::tbl(conbx, "who_cases")))
+  ok("the SQL rewrite to WHO form equals mb_normalize_icd10(), edge cases included",
+     identical(who_sql$mb_norm, mb_normalize_icd10(who_cases)))
+
+  for (nm in names(bx_settings)) {
+    args_df   <- c(list(bx_lpr, codes = bx_codes, verbose = FALSE),
+                   bx_settings[[nm]])
+    args_lazy <- c(list(bx_lazy, codes = bx_codes, verbose = FALSE),
+                   bx_settings[[nm]])
+    ok(paste("batch on DuckDB = one-at-a-time on a data frame:", nm),
+       same_result(do.call(mb_extract_diagnosis, args_df),
+                   do.call(mb_extract_diagnosis_batch, args_lazy)))
+  }
+
+  bx_sql <- toupper(as.character(dbplyr::remote_query(mb_diagnosis_batch_query(
+    bx_lazy, mb_codelist(bx_codes, vocab = "ICD10", validate = FALSE),
+    c("dm", "hf"), "pnr", "C_DIAG", "D_INDDTO", NULL, NULL, NULL,
+    "C_DIAGTYPE", NULL))))
+  ok("the first-diagnosis step runs in the database (GROUP BY + UNION ALL in the SQL)",
+     grepl("GROUP BY", bx_sql, fixed = TRUE) &&
+       grepl("UNION ALL", bx_sql, fixed = TRUE))
+
+  ## a lazy LPR built by joining two tables, as on DST
+  DBI::dbWriteTable(conbx, "bx_adm",
+                    data.frame(pnr = c("a", "b"), recnum = c("r1", "r2"),
+                               d_inddto = as.Date(c("2010-01-01", "2011-01-01"))))
+  DBI::dbWriteTable(conbx, "bx_diag",
+                    data.frame(recnum = c("r1", "r2"), c_diag = c("DE109", "DI500")))
+  bx_joined <- dplyr::tbl(conbx, "bx_adm") %>%
+    dplyr::select(pnr, recnum, D_INDDTO = d_inddto) %>%
+    dplyr::inner_join(dplyr::tbl(conbx, "bx_diag") %>%
+                        dplyr::select(recnum, C_DIAG = c_diag), by = "recnum") %>%
+    dplyr::select(pnr, C_DIAG, D_INDDTO)
+  bx_j <- mb_extract_diagnosis_batch(bx_joined, codes = bx_codes, verbose = FALSE)
+  ok("works on a lazy LPR built from joined tables",
+     identical(bx_j$dm$pnr, "a") && identical(bx_j$hf$pnr, "b"))
+
+  DBI::dbDisconnect(conbx, shutdown = TRUE)
+} else {
+  cat("  SKIP   duckdb/dbplyr not installed - lazy diagnosis batch checks skipped\n")
+}
+
+## outdir, resume and merge
+bx_dir <- file.path(tempdir(), "bx_dx"); unlink(bx_dir, recursive = TRUE)
+mb_extract_diagnosis_batch(bx_lpr, codes = bx_codes, outdir = bx_dir,
+                           verbose = FALSE)
+ok("one .rds per condition is written",
+   setequal(list.files(bx_dir), paste0(c("dm", "hf", "sarc", "stroke"), ".rds")))
+bx_again <- mb_extract_diagnosis_batch(bx_lpr, codes = bx_codes, outdir = bx_dir,
+                                       verbose = FALSE)
+ok("resume skips the query when every file exists",
+   all(bx_again$status == "skipped"))
+ok("mb_merge_all reads the batch output",
+   setequal(unique(mb_merge_all(diagnosis_dir = bx_dir, codes = bx_codes,
+                                verbose = FALSE)$condition),
+            c("dm", "hf", "sarc")))
+
+if (requireNamespace("arrow", quietly = TRUE)) {
+  bx_arrow_msg <- tryCatch(
+    mb_extract_diagnosis_batch(arrow::arrow_table(bx_lpr), codes = bx_codes,
+                               verbose = FALSE),
+    error = conditionMessage)
+  ok("an Arrow table gives a clear error that names the fix",
+     is.character(bx_arrow_msg) &&
+       grepl("mb_extract_diagnosis()", bx_arrow_msg, fixed = TRUE))
+}
+
 
 # 18. Merging the two halves ----
 
@@ -475,6 +1042,29 @@ all_merged <- mb_merge_all(diagnosis_dir = dxd, codes = dx_codes,
 ok("merge_all works with only a diagnosis half", nrow(all_merged) == 2)
 ok("both conditions present",
    setequal(all_merged$condition, c("hf", "connective")))
+
+# Regression: a condition on disk but missing from `codes` used to be merged
+# with OR in silence. It must now say so, name the condition, and still run.
+merge_warning <- NULL
+partial_merged <- withCallingHandlers(
+  mb_merge_all(diagnosis_dir = dxd,
+               codes = dx_codes[dx_codes$condition == "hf", ],
+               verbose = FALSE),
+  warning = function(w) {
+    merge_warning <<- conditionMessage(w)
+    invokeRestart("muffleWarning")
+  })
+ok("missing merge rule gives a warning naming the condition",
+   !is.null(merge_warning) && grepl("connective", merge_warning) &&
+     !grepl("hf", merge_warning))
+ok("the warning says how to fix it",
+   !is.null(merge_warning) && grepl("codes = codes", merge_warning, fixed = TRUE))
+ok("the merge still completes (both conditions returned)",
+   setequal(partial_merged$condition, c("hf", "connective")))
+full_warning <- tryCatch(
+  { mb_merge_all(diagnosis_dir = dxd, codes = dx_codes, verbose = FALSE); NULL },
+  warning = function(w) conditionMessage(w))
+ok("no warning when every condition is in codes", is.null(full_warning))
 
 
 # 20. mb_compare() ----
@@ -627,16 +1217,18 @@ if (is.na(pkg_root)) {
 
   expected <- sort(c(
     "mb_codelist",
+    # added 2026-10-06 with the groups/subgroups layer (condition_groups.csv)
+    "mb_condition_groups",
     "mb_inspect_code_lengths", "mb_check_codes",
     "mb_lookup", "mb_overlap",
     "mb_extract_medication", "mb_extract_medication_batch",
-    "mb_extract_diagnosis",
+    "mb_extract_diagnosis", "mb_extract_diagnosis_batch",
     "mb_merge_conditions", "mb_merge_all",
     "mb_load_conditions", "mb_to_wide",
-    "mb_count_conditions", "mb_prevalence",
+    "mb_count_conditions",
     "mb_apply_exclusions"))
 
-  ok("exactly the intended 15 functions are public",
+  ok("exactly the intended 16 functions are public",
      identical(declared, expected))
   if (!identical(declared, expected)) {
     cat("     unexpectedly public:", paste(setdiff(declared, expected), collapse = ", "), "\n")
@@ -648,7 +1240,7 @@ if (is.na(pkg_root)) {
      !any(c("mb_extract_one", "mb_diagnose_one", "mb_run_conditions",
             "mb_onset", "mb_pattern", "mb_half",
             "mb_validate_codelist", "mb_condition_logic", "mb_normalize_icd10",
-            "mb_flag_users", "mb_prevalence_all",
+            "mb_flag_users",
             "mb_compare") %in% declared))
 }
 
@@ -698,138 +1290,6 @@ non_ascii <- unlist(lapply(list.files(src, pattern = "\\.R$", full.names = TRUE)
   function(f) grep("[^\x01-\x7F]", readLines(f, warn = FALSE), value = TRUE)))
 ok("no non-ASCII characters in R/", length(non_ascii) == 0)
 
-
-# 25. mb_prevalence() ----
-
-cat("\n=== 25. mb_prevalence() ===\n")
-
-prev_codes <- data.frame(condition = "dm", vocab_id = "ATC", code = "A10A",
-                         min_prescriptions = 2, window_days = 365,
-                         stringsAsFactors = FALSE)
-prev_lmdb <- data.frame(
-  pnr  = c("a","a","a",  "b",         "c","c",         "d","d"),
-  atc  = "A10AB01",
-  atc2 = "A10",
-  eksd = as.Date(c("2005-01-01","2005-02-01","2010-01-01",
-                   "2005-01-01",
-                   "2020-01-01","2020-02-01",
-                   "2004-06-01","2005-03-01")),
-  year = c(2005,2005,2010, 2005, 2020,2020, 2004,2005),
-  stringsAsFactors = FALSE)
-
-# a: qualifies by 2005-02-01 (2 within 365d), and has a later, irrelevant
-#    dispensing in 2010
-# b: only ever one dispensing - never qualifies
-# c: qualifies, but only in 2020 - after as_of below
-# d: qualifies over the full history (2004-06-01, 2005-03-01 are 273 days
-#    apart), but the pair straddles the lookback boundary used below
-
-pd <- file.path(tempdir(), "prevdisp"); unlink(pd, recursive = TRUE)
-mb_extract_medication(prev_lmdb, codes = prev_codes, outdir = pd,
-                   keep_events = TRUE, verbose = FALSE,
-                           from = as.Date("1990-01-01"))
-full <- readRDS(file.path(pd, "dm.rds"))
-disp <- readRDS(file.path(pd, "dm_all_events.rds"))
-
-as_of <- as.Date("2006-01-01")
-
-## 25a. lookback = Inf reproduces mb_count_conditions() exactly ----
-prev_inf <- mb_prevalence(disp, as_of = as_of, lookback = Inf,
-                          min_prescriptions = 2, window_days = 365)
-
-wide <- mb_to_wide(full, value = "onset_date")
-counted <- mb_count_conditions(wide, as_of = as_of)
-
-# Bug found while building this test: as.matrix() on a Date column formats it
-# to a date STRING, so the as_of comparison in mb_count_conditions() was a
-# string compared against a raw numeric day count - never true either way.
-# Fixed in combine.R by converting each column explicitly instead.
-ok("mb_count_conditions(as_of=) counts an onset that occurred before as_of",
-   counted$n_conditions[counted$pnr == "a"] == 1)
-ok("mb_count_conditions(as_of=) does not count an onset that occurred after as_of",
-   counted$n_conditions[counted$pnr == "c"] == 0)
-
-# one condition column, so n_conditions is 0/1 - "has dm as of as_of"
-has_dm <- counted$pnr[counted$n_conditions >= 1]
-
-ok("only people whose onset was by as_of are prevalent",
-   setequal(prev_inf$pnr, has_dm))
-ok("that is a and d, not b (never qualifies) or c (qualifies too late)",
-   identical(sort(prev_inf$pnr), c("a", "d")))
-ok("onset_date matches the full extraction, unaffected by the as_of cutoff",
-   prev_inf$onset_date[prev_inf$pnr == "a"] ==
-     full$onset_date[full$pnr == "a"])
-ok("n_records is restricted to records at or before as_of, unlike the full run",
-   prev_inf$n_records[prev_inf$pnr == "a"] == 2 &&
-     full$n_records[full$pnr == "a"] == 3)
-
-## 25b. a finite lookback excludes an onset that is too old ----
-prev_short <- mb_prevalence(disp, as_of = as_of, lookback = 200,
-                            min_prescriptions = 2, window_days = 365)
-ok("a's dispensings (2005-01-01, 2005-02-01) are both outside a 200-day
-    lookback from as_of (2006-01-01)",
-   !"a" %in% prev_short$pnr)
-
-## 25c. the window-boundary fix: a qualifying pair split across the naive
-##      restriction boundary is still found, by widening the candidate set by
-##      window_days and reporting the latest qualifying run instead of the
-##      first (d's pair is 2004-06-01 and 2005-03-01, 273 days apart, and the
-##      naive [as_of - lookback, as_of] restriction below would cut off
-##      2004-06-01 alone)
-prev_split <- mb_prevalence(disp, as_of = as.Date("2005-06-01"),
-                            lookback = 300, id_col = pnr,
-                            min_prescriptions = 2, window_days = 365)
-ok("d's pair straddles the naive boundary but is still found",
-   "d" %in% prev_split$pnr)
-ok("the onset reported is the pair's later date, not the widened window's edge",
-   prev_split$onset_date[prev_split$pnr == "d"] == as.Date("2005-03-01"))
-
-## 25c2. the fix does not manufacture evidence that is not there: a pair that
-##      completed genuinely before the true lookback boundary, even with the
-##      widened candidate set, is still excluded
-too_old <- mb_prevalence(disp, as_of = as.Date("2007-01-01"), lookback = 300,
-                         min_prescriptions = 2, window_days = 365)
-ok("d's pair (completing 2005-03-01) is really too old for this lookback",
-   !"d" %in% too_old$pnr)
-
-## 25c3. the fix only applies when there is a fixed span to widen by. With
-##      window_days = NA (any distance apart) there is none, so the original
-##      straddle limitation still applies - this is the one that remains in
-##      ASSUMPTIONS_AND_LIMITATIONS.txt section 7
-prev_na <- mb_prevalence(disp, as_of = as.Date("2005-06-01"), lookback = 300,
-                         min_prescriptions = 2, window_days = NA)
-ok("with window_days = NA there is no span to widen by, so d is still missed",
-   !"d" %in% prev_na$pnr)
-
-## 25d. min_prescriptions = 1 reduces to "any qualifying record in window",
-##      the diagnosis-side use
-diag_records <- data.frame(pnr = c("e","e","f"),
-                           C_DIAG = c("DI500","DI509","DI500"),
-                           D_INDDTO = as.Date(c("2004-01-01","2005-01-01",
-                                                 "2020-01-01")),
-                           stringsAsFactors = FALSE)
-prev_diag <- mb_prevalence(diag_records, as_of = as_of, lookback = Inf,
-                           code_col = C_DIAG, min_prescriptions = 1,
-                           id_col = pnr, date_col = D_INDDTO)
-ok("one qualifying diagnosis in the window is enough",
-   setequal(prev_diag$pnr, "e"))
-
-## 25e. as_of and lookback_days are carried onto the output for audit
-ok("as_of is recorded on the result",
-   all(prev_inf$as_of == as_of))
-ok("lookback_days is NA when the lookback was Inf",
-   all(is.na(prev_inf$lookback_days)))
-ok("lookback_days is recorded when finite",
-   all(prev_short$lookback_days == 200))
-
-## 25f. bad arguments refuse rather than guess
-ok("as_of must be length 1",
-   inherits(tryCatch(mb_prevalence(disp, as_of = as.Date(c("2005-01-01",
-                                                            "2006-01-01"))),
-                     error = function(e) e), "error"))
-ok("lookback must be positive",
-   inherits(tryCatch(mb_prevalence(disp, as_of = as_of, lookback = 0),
-                     error = function(e) e), "error"))
 
 
 # 26. ids= cohort restriction (DECISIONS.md 7.5) ----
@@ -903,89 +1363,6 @@ if (requireNamespace("DBI", quietly = TRUE) &&
   cat("  SKIP   duckdb/dbplyr not installed - lazy-backend check skipped\n")
 }
 
-
-# 27. mb_prevalence_all() - every condition, its own lookback, one call ----
-
-cat("\n=== 27. mb_prevalence_all() ===\n")
-
-pa_codes <- data.frame(
-  condition = c("dm", "htn"), vocab_id = "ATC", code = c("A10A", "C02"),
-  min_prescriptions = 2, window_days = 365, stringsAsFactors = FALSE)
-
-pa_lmdb <- data.frame(
-  pnr  = c("a","a","a", "b",       "c","c",       "d","d",       "e","e"),
-  atc  = c(rep("A10AB01", 3), "A10AB01", rep("C02CA01", 2),
-           rep("A10AB01", 2), rep("C02CA01", 2)),
-  atc2 = c(rep("A10", 4), rep("C02", 2), rep("A10", 2), rep("C02", 2)),
-  eksd = as.Date(c("2005-01-01","2005-02-01","2010-01-01",
-                   "2005-01-01",
-                   "2020-01-01","2020-02-01",
-                   "2004-06-01","2005-03-01",
-                   "2005-01-01","2005-06-01")),
-  year = c(2005,2005,2010, 2005, 2020,2020, 2004,2005, 2005,2005),
-  stringsAsFactors = FALSE)
-# e is htn's own qualifying person, onset well before as_of (2006-01-01) -
-# c (also htn) qualifies too, but only in 2020, after as_of, so c alone
-# would leave htn empty and silently absent from the combined result.
-
-pa_dir <- file.path(tempdir(), "prevall"); unlink(pa_dir, recursive = TRUE)
-mb_extract_medication(pa_lmdb, codes = pa_codes, outdir = pa_dir,
-                      keep_events = TRUE, verbose = FALSE,
-                           from = as.Date("1990-01-01"))
-
-pa_as_of <- as.Date("2006-01-01")
-
-## 27a. a single lookback value applies to every condition, and matches
-##      calling mb_prevalence() by hand for the same condition
-pa_single <- mb_prevalence_all(pa_dir, as_of = pa_as_of, lookback = Inf,
-                               codes = pa_codes, verbose = FALSE)
-disp_dm  <- readRDS(file.path(pa_dir, "dm_all_events.rds"))
-solo_dm  <- mb_prevalence(disp_dm, as_of = pa_as_of, lookback = Inf,
-                          min_prescriptions = 2, window_days = 365)
-ok("mb_prevalence_all() with a single lookback matches a solo mb_prevalence() call",
-   setequal(pa_single$pnr[pa_single$condition == "dm"], solo_dm$pnr))
-ok("both conditions are present in the combined result",
-   setequal(pa_single$condition, c("dm", "htn")))
-
-## 27b. a per-condition lookback table - different conditions, different
-##      values, exactly what B7/DECISIONS.md 4.1 asked for
-pa_lb <- data.frame(condition = c("dm", "htn"),
-                    lookback  = c("ever", "last_two_years"),
-                    stringsAsFactors = FALSE)
-pa_multi <- mb_prevalence_all(pa_dir, as_of = pa_as_of, lookback = pa_lb,
-                              codes = pa_codes, verbose = FALSE)
-ok("a lookback word ('ever') resolves to Inf",
-   all(is.na(pa_multi$lookback_days[pa_multi$condition == "dm"])))
-ok("a lookback word ('last_two_years') resolves to 730 days",
-   all(pa_multi$lookback_days[pa_multi$condition == "htn"] == 730))
-
-## 27c. a condition missing from the lookback table defaults to Inf, with a
-##      message rather than an error
-pa_lb_partial <- data.frame(condition = "dm", lookback = "ever",
-                            stringsAsFactors = FALSE)
-msg <- tryCatch({
-  withCallingHandlers(
-    mb_prevalence_all(pa_dir, as_of = pa_as_of, lookback = pa_lb_partial,
-                      codes = pa_codes, verbose = FALSE),
-    message = function(m) invokeRestart("muffleMessage")
-  )
-  "no error"
-}, error = function(e) conditionMessage(e))
-ok("a condition missing from the lookback table does not error",
-   identical(msg, "no error"))
-
-## 27d. conditions = restricts which files are read, and complains if one is
-##      missing rather than silently skipping it
-ok("an unknown condition name is refused, not silently dropped",
-   inherits(tryCatch(mb_prevalence_all(pa_dir, as_of = pa_as_of,
-                                       conditions = c("dm", "not_a_condition"),
-                                       codes = pa_codes, verbose = FALSE),
-                     error = function(e) e), "error"))
-
-## 27e. an unrecognised lookback word refuses rather than silently becoming NA
-ok("an unrecognised lookback word is refused",
-   inherits(tryCatch(mb_lookback_days("last_year"), error = function(e) e),
-            "error"))
 
 
 # 28. mb_extract_medication_batch() ----
@@ -1179,9 +1556,40 @@ if (requireNamespace("DBI", quietly = TRUE) &&
        setequal(a$pnr, b$pnr) && isTRUE(all.equal(a$onset_date, b$onset_date)))
   }
 
+  ## 28i. no confusing warnings on a normal run ----
+  # Two warnings used to reach users on correct runs: "Missing values are
+  # always removed in SQL aggregation functions" (every DuckDB run) and "no
+  # non-missing arguments to min" (a local data frame where the window
+  # leaves no rows). Neither meant anything was wrong. dbplyr normally shows
+  # its warning once per 8 hours; the option makes it show every time, so
+  # this test cannot pass by luck.
+  collect_warnings <- function(expr) {
+    seen <- character(0)
+    withCallingHandlers(expr, warning = function(w) {
+      seen <<- c(seen, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    })
+    seen
+  }
+  old_opt <- options(rlib_warning_verbosity = "verbose")
+  w_lazy <- collect_warnings(
+    mb_extract_medication_batch(mb28_lazy_tbl, codes = mb28_codes,
+                                verbose = FALSE, from = as.Date("1990-01-01")))
+  w_empty <- collect_warnings(
+    mb_extract_medication_batch(mb28_lmdb, codes = mb28_codes,
+                                verbose = FALSE, from = as.Date("2090-01-01")))
+  options(old_opt)
+  ok("no warnings on a normal DuckDB batch run", !length(w_lazy))
+  ok("no warnings on a local run where the window leaves no rows",
+     !length(w_empty))
+
   DBI::dbDisconnect(con, shutdown = TRUE)
 } else {
   cat("  SKIP   duckdb/dbplyr not installed - lazy-backend check skipped\n")
 }
 
-cat("\nDone.\n")
+if (n_failed > 0L) {
+  stop(n_failed, " test(s) failed - search the output above for FAIL.",
+       call. = FALSE)
+}
+cat("\nDone. All tests passed.\n")

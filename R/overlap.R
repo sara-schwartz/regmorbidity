@@ -35,17 +35,26 @@
 #' `C02C` captures everything a condition listing `C02CA` captures. Both are
 #' reported.
 #'
-#' @param codes A code list; see [mb_codelist()].
+#' @param codes A code list; see [mb_codelist()]. The default is the default
+#'   load (group-level keys, overlap rows already resolved), so it shows what
+#'   can still count twice. To also see the codes that the `overlap` column
+#'   settles, pass `mb_codelist(resolve_overlaps = FALSE)`.
 #' @param vocab Restrict to one vocabulary, e.g. `"ATC"`. `NULL` = both.
 #' @param verbose Print a summary.
 #' @return A data frame, one row per overlapping pair of codes: `vocab_id`,
 #'   `condition_a`, `code_a`, `condition_b`, `code_b`, `relation`. Empty if the
 #'   conditions are disjoint.
 #' @keywords internal
+#' @examples
+#' # Codes that count towards more than one condition
+#' mb_overlap(verbose = FALSE)
 #' @export
 mb_overlap <- function(codes = mb_codelist(), vocab = NULL, verbose = TRUE) {
 
-  codes <- mb_codelist(codes, vocab = vocab, validate = FALSE)
+  # A data frame is a finished code list (overlaps already settled by the
+  # mb_codelist() call that made it), so it is not resolved a second time.
+  codes <- mb_codelist(codes, vocab = vocab,
+                       resolve_overlaps = !is.data.frame(codes), validate = FALSE)
   # Exclusions narrow a condition rather than defining it, so an exclude row
   # sharing a code with another condition is not an overlap.
   codes <- codes[!codes$exclude, , drop = FALSE]
@@ -124,10 +133,17 @@ mb_overlap <- function(codes = mb_codelist(), vocab = NULL, verbose = TRUE) {
 #' @param codes A code list; see [mb_codelist()].
 #' @return A data frame of the matching rows: `query`, `condition`, `vocab_id`,
 #'   `code`, `exclude`. Empty if the code belongs to nothing.
+#' @examples
+#' # Which conditions would this code count towards?
+#' mb_lookup("C02CA01")
+#' mb_lookup("DE119")
 #' @export
 mb_lookup <- function(code, codes = mb_codelist()) {
 
-  codes <- mb_codelist(codes, validate = FALSE)
+  # A data frame is a finished code list (overlaps already settled by the
+  # mb_codelist() call that made it), so it is not resolved a second time.
+  codes <- mb_codelist(codes, resolve_overlaps = !is.data.frame(codes),
+                       validate = FALSE)
   query <- toupper(gsub("[[:space:].]", "", as.character(code)))
 
   hits <- lapply(query, function(q) {

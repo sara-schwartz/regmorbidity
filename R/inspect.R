@@ -53,6 +53,16 @@ MB_SHORT_COLUMN_NCHAR <- 3L
 #' @param n_sample Rows to pull for the check (sample, not census).
 #' @return A data frame of column, code length and frequency, invisibly. Also
 #'   printed, with example values.
+#' @examples
+#' # A tiny made-up dispensing register (LMDB-style column names)
+#' lmdb <- data.frame(
+#'   pnr  = c("a", "a", "c", "c"),
+#'   atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+#'   eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+#' )
+#' # How long the codes in the register are. Codes cut short would make the
+#' # full-code patterns in the lists match nothing.
+#' mb_inspect_code_lengths(lmdb, cols = "atc")
 #' @export
 mb_inspect_code_lengths <- function(lmdb,
                                     cols = c("atc", "atc2"),
@@ -133,11 +143,24 @@ mb_inspect_code_lengths <- function(lmdb,
 #' @param conditions Conditions to check. `NULL` = all.
 #' @return A data frame with one row per list code and the number of register
 #'   rows it matches.
+#' @examples
+#' # A tiny made-up dispensing register (LMDB-style column names)
+#' lmdb <- data.frame(
+#'   pnr  = c("a", "a", "c", "c"),
+#'   atc  = c("A10BA02", "A10BA02", "C10AA01", "C10AA01"),
+#'   eksd = as.Date(c("2011-01-10", "2011-04-02", "2013-02-01", "2013-05-01"))
+#' )
+#' # How many register rows each code in the list matches. A code that matches
+#' # nothing is a typo or a code not in use, not a finding.
+#' mb_check_codes(lmdb, codes = mb_codelist(conditions = "diabetes"))
 #' @export
 mb_check_codes <- function(lmdb, codes = mb_codelist(), code_col = "atc",
                            conditions = NULL) {
 
-  codes <- mb_codelist(codes, vocab = "ATC", validate = FALSE)
+  # A data frame is a finished code list (overlaps already settled by the
+  # mb_codelist() call that made it), so it is not resolved a second time.
+  codes <- mb_codelist(codes, vocab = "ATC",
+                       resolve_overlaps = !is.data.frame(codes), validate = FALSE)
   if (!is.null(conditions)) {
     codes <- codes[codes$condition %in% conditions, , drop = FALSE]
   }

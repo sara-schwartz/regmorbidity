@@ -12,8 +12,7 @@ mb_flag_users_impl(
   id_col,
   date_col,
   dedupe_same_day,
-  keep_all,
-  latest = FALSE
+  keep_all
 )
 }
 \description{

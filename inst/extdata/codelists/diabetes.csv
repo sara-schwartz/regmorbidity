@@ -1,8 +1,12 @@
-condition,condition_label,category,vocab_id,code,exclude,min_prescriptions,window_days,note
-diabetes,Diabetes mellitus,Endocrine,ATC,A10A,FALSE,2,365,dgt_medication.R line 111; Prior A10A
-diabetes,Diabetes mellitus,Endocrine,ATC,A10B,FALSE,2,365,Prior A10B whole class. TODO Sara: A10B carve-outs (PCOS metformin / GLP-1 obesity / SGLT2 HF-CKD) - ship-blocker §1; not applied in first pass
-diabetes,Diabetes mellitus,Endocrine,ICD10,E10,FALSE,2,365,Prior E10-E14; first-pass 2026-09-28
-diabetes,Diabetes mellitus,Endocrine,ICD10,E11,FALSE,2,365,Prior E10-E14; first-pass 2026-09-28
-diabetes,Diabetes mellitus,Endocrine,ICD10,E12,FALSE,2,365,Prior E10-E14; first-pass 2026-09-28
-diabetes,Diabetes mellitus,Endocrine,ICD10,E13,FALSE,2,365,Prior E10-E14; first-pass 2026-09-28
-diabetes,Diabetes mellitus,Endocrine,ICD10,E14,FALSE,2,365,Prior E10-E14; first-pass 2026-09-28
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+diabetes,Diabetes mellitus,Endocrine,ATC,A10A,FALSE,,2,365,dgt_medication.R line 111; Prior A10A,Prior2016
+diabetes,Diabetes mellitus,Endocrine,ATC,A10B,FALSE,,2,365,"Prior A10B whole class, minus the exclude rows below (RUKS 2024, osdc). Metformin for PCOS needs a sex/age rule a code list cannot express",Prior2016
+diabetes,Diabetes mellitus,Endocrine,ICD10,E10,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016
+diabetes,Diabetes mellitus,Endocrine,ICD10,E11,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016
+diabetes,Diabetes mellitus,Endocrine,ICD10,E12,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016
+diabetes,Diabetes mellitus,Endocrine,ICD10,E13,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016
+diabetes,Diabetes mellitus,Endocrine,ICD10,E14,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016
+diabetes,Diabetes mellitus,Endocrine,ATC,A10BJ,TRUE,,2,365,EXCLUDE GLP-1 receptor agonists: also prescribed for weight loss without diabetes (Mailhac 2024); dropped by RUKS and osdc,RUKS2024; OSDC2025
+diabetes,Diabetes mellitus,Endocrine,ATC,A10BK01,TRUE,,2,365,EXCLUDE dapagliflozin: also indicated for heart failure and CKD without diabetes; dropped by RUKS and osdc,RUKS2024; OSDC2025
+diabetes,Diabetes mellitus,Endocrine,ATC,A10BK03,TRUE,,2,365,EXCLUDE empagliflozin: also indicated for heart failure and CKD without diabetes; dropped by RUKS and osdc,RUKS2024; OSDC2025
+diabetes,Diabetes mellitus,Endocrine,ATC,A10BX16,TRUE,,2,365,EXCLUDE tirzepatide: also approved for obesity; dropped by RUKS 2024,RUKS2024

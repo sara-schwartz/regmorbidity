@@ -7,7 +7,10 @@
 mb_overlap(codes = mb_codelist(), vocab = NULL, verbose = TRUE)
 }
 \arguments{
-\item{codes}{A code list; see \code{\link[=mb_codelist]{mb_codelist()}}.}
+\item{codes}{A code list; see \code{\link[=mb_codelist]{mb_codelist()}}. The default is the default
+load (group-level keys, overlap rows already resolved), so it shows what
+can still count twice. To also see the codes that the \code{overlap} column
+settles, pass \code{mb_codelist(resolve_overlaps = FALSE)}.}
 
 \item{vocab}{Restrict to one vocabulary, e.g. \code{"ATC"}. \code{NULL} = both.}
 
@@ -22,5 +25,9 @@ conditions are disjoint.
 Prefix matching means overlap is not only exact equality: a condition listing
 \code{C02C} captures everything a condition listing \code{C02CA} captures. Both are
 reported.
+}
+\examples{
+# Codes that count towards more than one condition
+mb_overlap(verbose = FALSE)
 }
 \keyword{internal}

@@ -1,0 +1,2 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+cystic_fibrosis,Cystic fibrosis,Pulmonary,ICD10,E84,FALSE,,1,,Prigge cystic fibrosis. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_CF.csv,Prigge2025

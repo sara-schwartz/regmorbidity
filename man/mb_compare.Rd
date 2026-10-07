@@ -19,10 +19,15 @@ result is a list of things that change results.}
 \value{
 A data frame with one row per change: \code{condition}, \code{vocab_id},
 \code{change}, \code{item}, \code{old}, \code{new}. Zero rows means the two are equivalent.
+\code{change} is one of "condition added", "condition removed", "code added",
+"code removed", "exclude changed", "overlap changed", "rule changed" or
+"label changed".
 }
 \description{
-Both sides are normalised through \code{\link[=mb_codelist]{mb_codelist()}} first, so reordering,
+Both sides are normalised the way \code{\link[=mb_codelist]{mb_codelist()}} does it, so reordering,
 whitespace, letter case and a blank-versus-\code{FALSE} exclude cell are not
-reported as changes. What is reported is a change to the definition.
+reported as changes. What is reported is a change to the definition,
+including a changed \code{overlap} partner. Every row is compared: subgroups
+are not left out and overlap rows are not resolved away.
 }
 \keyword{internal}

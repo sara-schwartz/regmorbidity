@@ -14,7 +14,7 @@
 
 # 1. Package documentation ----
 
-#' regmorbidity: comorbidity from Danish register data
+#' regmorbidity: condition indicators from Danish register data
 #'
 #' @description
 #' Conditions are defined in editable CSV code lists - one file per condition -
@@ -32,10 +32,15 @@
 #'
 #' @section Recommended workflow:
 #' \describe{
-#'   \item{[mb_codelist()]}{load/filter lists (`conditions=`, `vocab=`)}
+#'   \item{[mb_codelist()]}{load/filter lists (`conditions=`, `vocab=`).
+#'     Default = group-level keys only; `subgroups=` loads subgroups such as
+#'     diabetes_type1 / diabetes_type2 instead of the group they belong to}
+#'   \item{[mb_condition_groups()]}{which keys are groups and which are
+#'     subgroups (reads `condition_groups.csv`)}
 #'   \item{[mb_extract_diagnosis()]}{LPR onset}
 #'   \item{[mb_extract_medication_batch()]}{preferred medication onset (SQL,
-#'     low RAM)}
+#'     low RAM). Point-in-time prevalence is the same call with `from`/`to`
+#'     set to the window, in a fresh outdir}
 #'   \item{[mb_merge_all()]}{combine dx+rx extract directories -> long}
 #'   \item{[mb_to_wide()] / [mb_count_conditions()]}{ever-after counts as of
 #'     a date}
@@ -45,12 +50,13 @@
 #' \describe{
 #'   \item{[mb_extract_medication()]}{sequential; use when you need
 #'     `keep_events=TRUE` or one-condition debug}
+#'   \item{[mb_extract_diagnosis_batch()]}{option: all diagnosis conditions
+#'     in one DuckDB query, same result as [mb_extract_diagnosis()]; not yet
+#'     run on DST}
 #'   \item{[mb_merge_conditions()]}{merge one condition's two data frames
 #'     (in memory)}
 #'   \item{[mb_load_conditions()]}{load one extract outdir to long (skips
 #'     `*_all_events.rds`); medication-only studies}
-#'   \item{[mb_prevalence()]}{lookback prevalence on **raw events**, not
-#'     onset `.rds`}
 #' }
 #'
 #' @section Preflight QA (optional, before long DST runs):

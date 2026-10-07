@@ -68,6 +68,16 @@ extractable here; those limbs are skipped with a message.
 A rule whose \strong{target} is absent from the data is skipped. An excluding
 condition absent from the data is skipped for that rule (provisional).
 }
+\examples{
+long <- data.frame(
+  pnr        = c("a", "a", "b"),
+  condition  = c("dyslipidemia", "ihd", "dyslipidemia"),
+  onset_date = as.Date(c("2010-01-01", "2012-01-01", "2011-01-01"))
+)
+
+# Dyslipidemia is dropped for a, who also has ischaemic heart disease
+mb_apply_exclusions(long, timing = "ever_ever", quiet = TRUE)
+}
 \seealso{
 \code{\link[=mb_merge_all]{mb_merge_all()}}, \code{\link[=mb_to_wide]{mb_to_wide()}}, \code{\link[=mb_count_conditions]{mb_count_conditions()}},
 \code{DECISIONS.md} section 5.1.

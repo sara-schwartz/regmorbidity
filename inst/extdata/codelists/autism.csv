@@ -1,0 +1,4 @@
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+autism,Autism,Mental,ICD10,F840,FALSE,,1,,Prigge autism and Asperger syndrome. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_autism.csv,Prigge2025
+autism,Autism,Mental,ICD10,F841,FALSE,,1,,Prigge autism and Asperger syndrome. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_autism.csv,Prigge2025
+autism,Autism,Mental,ICD10,F845,FALSE,,1,,Prigge autism and Asperger syndrome. https://raw.githubusercontent.com/rprigge-uoe/mltc-codelists/master/ICD-10/ICD_autism.csv,Prigge2025

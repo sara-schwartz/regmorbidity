@@ -1,3 +1,4 @@
-condition,condition_label,category,vocab_id,code,exclude,min_prescriptions,window_days,note
-gout,Gout,Endocrine,ICD10,E79,FALSE,1,,"Prior E79,M10 dx-only; M04 NEW skipped"
-gout,Gout,Endocrine,ICD10,M10,FALSE,1,,"Prior E79,M10 dx-only; M04 NEW skipped"
+condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
+gout,Gout,Endocrine,ICD10,E79,FALSE,,2,365,"Prior E79, M10",Prior2016
+gout,Gout,Endocrine,ICD10,M10,FALSE,,2,365,"Prior E79, M10",Prior2016
+gout,Gout,Endocrine,ATC,M04AA,FALSE,,2,365,"Xanthine oxidase inhibitors (allopurinol, febuxostat); gout is mostly treated in general practice, outside LPR. In Prior Stata l_gout, not in Web Table 1 (2026-10-02, R3)",Prior2016; Hvidberg2016
