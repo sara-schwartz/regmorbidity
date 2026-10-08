@@ -41,7 +41,8 @@ so one person is never counted twice.}
 \item \code{FALSE} (default) - none. Only group-level keys are loaded.
 \item \code{TRUE} - every subgroup. The group keys they replace are dropped
 (\code{diabetes} for \code{diabetes_type1} / \code{diabetes_type2}, \code{pulmonary} for
-\code{asthma} / \code{copd}).
+\code{asthma} / \code{copd}, \code{thyroid} for \code{hypothyroidism} /
+\code{hyperthyroidism}).
 \item a character vector, e.g. \code{c("diabetes_type1", "diabetes_type2")} -
 just those subgroups, again dropping the group they replace.
 }
@@ -69,8 +70,9 @@ Load a code list
 \details{
 \strong{Groups and subgroups.} Some conditions exist at two levels. The
 group-level key is the one Prior counted (\code{diabetes}, \code{pulmonary},
-\code{connective_tissue}); the subgroups are finer keys (\code{diabetes_type1},
-\code{diabetes_type2}, \code{asthma}, \code{copd}, \code{rheumatoid_arthritis}). Count the
+\code{thyroid}, \code{connective_tissue}); the subgroups are finer keys
+(\code{diabetes_type1}, \code{diabetes_type2}, \code{asthma}, \code{copd}, \code{hypothyroidism},
+\code{hyperthyroidism}, \code{rheumatoid_arthritis}). Count the
 group or its subgroups, never both. Which keys are subgroups is set in
 \code{condition_groups.csv} (bundled: \code{inst/extdata/condition_groups.csv}), with
 columns \code{group}, \code{group_label}, \code{group_type}, \code{condition}, \code{level}
@@ -86,7 +88,8 @@ A folder of your own CSVs without a \code{condition_groups.csv} loads every
 condition, as before.
 }
 \examples{
-# Default: every group-level condition, no subgroups
+# Default: every group-level condition (59 bundled keys), no subgroups.
+# The package reads its own bundled CSVs; you pass no file paths.
 codes <- mb_codelist()
 length(unique(codes$condition))
 
@@ -98,6 +101,10 @@ codes[, c("condition", "vocab_id", "code")]
 # (the diabetes key itself is dropped, so nobody is counted twice)
 split <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
 "diabetes" \%in\% split$condition   # FALSE
+
+# The same for thyroid: hypothyroidism + hyperthyroidism replace thyroid
+thy <- mb_codelist(subgroups = c("hypothyroidism", "hyperthyroidism"))
+"thyroid" \%in\% thy$condition      # FALSE
 
 # Alcohol alone keeps organ codes; alcohol + liver drops K70 from alcohol
 alc <- mb_codelist(conditions = "alcohol")

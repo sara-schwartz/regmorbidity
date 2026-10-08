@@ -24,8 +24,8 @@
 #   if not IHD or heart failure, distress only if no other mental disorder -
 #   reference OTHER conditions and so cannot be applied here, one condition at a
 #   time. They need a pass over the assembled table: optional stage-2
-#   mb_apply_exclusions() in R/exclusions.R (provisional; content still open
-#   with Jie - DECISIONS.md 5.1 / TODO.txt section 1).
+#   mb_apply_exclusions() in R/exclusions.R, driven by the rule table
+#   inst/extdata/exclusion_rules.csv (Sara 2026-10-07; EXCLUSION_SCHEMA.md).
 #
 # CONTENTS
 #   1. Merging one condition

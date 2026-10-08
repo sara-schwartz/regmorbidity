@@ -48,13 +48,13 @@ On Statistics Denmark (DST), the parquet + DuckDB path also needs **DBI**,
 3. **Code lists** - call `mb_codelist()` (bundled), or pass your own folder /
    CSV / data frame.
 
-### Bundled code lists (58 conditions by default, 63 CSV files)
+### Bundled code lists (59 conditions by default, 66 CSV files)
 
-The package ships **63 CSV files** under `inst/extdata/codelists/` (one file
-per condition key). `mb_codelist()` loads the **58 group-level keys** by
+The package ships **66 CSV files** under `inst/extdata/codelists/` (one file
+per condition key). `mb_codelist()` loads the **59 group-level keys** by
 default:
 
-addisons, alcohol, allergy, anemia, anorexia_bulimia, atrial_fibrillation,
+addisons, adhd, alcohol, allergy, anemia, anorexia_bulimia, atrial_fibrillation,
 autism, back_disease, bipolar, cancer, cerebral_palsy, chronic_pancreatitis,
 ckd, coeliac, congenital_other, connective_tissue, cystic_fibrosis, dementia,
 diabetes, diverticular, down_syndrome, dyslipidemia, endometriosis, epilepsy,
@@ -65,8 +65,9 @@ osteoporosis, pad, pain, parkinson, prostate, psoriasis, pulmonary,
 pulmonary_hypertension, schizophrenia, sleep_apnoea, spondyloarthritis,
 stroke, substance_abuse, thyroid, ulcer, vision.
 
-The other 5 files are **subgroups**, loaded only when you ask:
-diabetes_type1, diabetes_type2, asthma, copd, rheumatoid_arthritis.
+The other 7 files are **subgroups**, loaded only when you ask:
+diabetes_type1, diabetes_type2, asthma, copd, rheumatoid_arthritis,
+hypothyroidism, hyperthyroidism.
 
 Typical columns: `condition`, `condition_label`, `category`, `vocab_id`
 (`ATC` or `ICD10`), `code`, `exclude`, `overlap`, `min_prescriptions`,
@@ -78,30 +79,35 @@ vocabulary they need (ICD vs ATC) internally. Optional filters:
 `conditions = c("hypertension", "diabetes")` to keep named conditions only.
 
 **Groups and subgroups.** Some conditions come at two levels: a group
-(`diabetes`, `pulmonary`, `connective_tissue`) and finer subgroups
-(`diabetes_type1` / `diabetes_type2`, `asthma` / `copd`,
-`rheumatoid_arthritis`). A person is counted under the group **or** under
-its subgroups, never both, so the default load is groups only and
-`subgroups =` swaps subgroups in. Diabetes and pulmonary are replaced by
-their subgroups; `connective_tissue` stays and only hands M05/M06 over to
-`rheumatoid_arthritis`. The table behind this is
+(`diabetes`, `pulmonary`, `thyroid`, `connective_tissue`) and finer
+subgroups (`diabetes_type1` / `diabetes_type2`, `asthma` / `copd`,
+`hypothyroidism` / `hyperthyroidism`, `rheumatoid_arthritis`). A person is
+counted under the group **or** under its subgroups, never both, so the
+default load is groups only and `subgroups =` swaps subgroups in. Diabetes,
+pulmonary and thyroid are replaced by their subgroups; `connective_tissue`
+stays and only hands M05/M06 over to `rheumatoid_arthritis`. The table behind this is
 `inst/extdata/condition_groups.csv` (see `mb_condition_groups()`); a folder
 of your own CSVs without that file simply loads every CSV. Validated
 phenotypes, such as [osdc](https://github.com/steno-aarhus/osdc) for
 diabetes type, are out of scope: these are plain code lists.
 
 ```r
-# Default: group-level keys only (diabetes, pulmonary, ... ; no subgroups).
+# Default: the 59 group-level keys only (diabetes, pulmonary, thyroid,
+# adhd, ... ; no subgroups). The package reads its bundled CSVs for you.
 codes <- mb_codelist()
 
-# All subgroups instead of their groups:
+# All subgroups instead of their groups (63 keys):
 #   diabetes  -> diabetes_type1 + diabetes_type2
 #   pulmonary -> asthma + copd
+#   thyroid   -> hypothyroidism + hyperthyroidism
 #   connective_tissue stays, minus M05/M06, which go to rheumatoid_arthritis
 codes <- mb_codelist(subgroups = TRUE)
 
-# Only the diabetes split; pulmonary and connective_tissue stay as they are.
+# Only the diabetes split; every other group stays as it is.
 codes <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
+
+# Only the thyroid split.
+codes <- mb_codelist(subgroups = c("hypothyroidism", "hyperthyroidism"))
 
 # Which keys are groups and which are subgroups?
 mb_condition_groups()
@@ -224,11 +230,11 @@ library(regmorbidity)
 
 # ---------------------------------------------------------------------------
 # 1. Load code lists
-#    Bundled lists live under inst/extdata/codelists/ (63 CSVs). You do NOT
+#    Bundled lists live under inst/extdata/codelists/ (66 CSVs). You do NOT
 #    pass file paths here unless you have your own edited copies.
 #
-#    Default: load the 58 group-level conditions (ATC + first-pass ICD); the
-#    5 subgroups stay out unless you pass subgroups = (see "Groups and
+#    Default: load the 59 group-level conditions (ATC + first-pass ICD); the
+#    7 subgroups stay out unless you pass subgroups = (see "Groups and
 #    subgroups" above). Diagnosis and medication extractors then keep the
 #    vocabulary they need themselves.
 #
@@ -280,6 +286,16 @@ mb_extract_medication_batch(
 #    conditions need both a diagnosis AND a medication (epilepsy).
 # ---------------------------------------------------------------------------
 long <- mb_merge_all("data/dx", "data/rx", codes = codes)
+
+# Optional, between steps 4 and 5: cross-condition exclusion rules (for
+# example "a statin started after IHD is not evidence of dyslipidaemia").
+# Nothing is excluded unless you call this. Two inputs come from YOU:
+#   my_dispensings = LMDB rows collected into R (pnr, atc, eksd)
+#   my_persons     = one row per person with pnr and sex (BEF KOEN 1/2
+#                    works as it is; so do "M"/"F")
+# See "Additional functions" below and the vignette for what each rule needs.
+# long <- mb_apply_exclusions(long, dispensings = my_dispensings,
+#                             person = my_persons)
 
 # ---------------------------------------------------------------------------
 # 5. One row per person, one column per condition (the onset date): `wide`.
@@ -459,11 +475,22 @@ section *Option: all diagnosis conditions in one query*.
 - **`mb_load_conditions`** - load one extract outdir to long (skips
   `*_all_events.rds`); use for medication-only studies.
 
+- **`mb_exclusion_rules`** - the bundled cross-condition exclusion rules as a
+  data frame (one row per rule, with its `status` and its source).
+
+- **`mb_apply_exclusions`** - optional stage 2 on `long` (or `wide`). Applies
+  the rules whose `status` you ask for (`"default"` unless you say
+  otherwise). Medication rules need your dispensing rows (`dispensings =`),
+  person rules need a `person` table with `sex`, and ICD-only excluders need
+  `excluder_onsets =`. A rule whose input is missing is skipped with a
+  message; it never drops a whole condition. Details and runnable examples:
+  vignette, section *Optional: cross-condition exclusion rules*.
+
 ## More detail
 
 `vignette("regmorbidity")` - deepening only (assumes you read this README
 first). Use it for directory-form extract, sequential extract
-and `keep_events`, windowed prevalence, exclusion timing, code-list QA,
+and `keep_events`, windowed prevalence, exclusion rules, code-list QA,
 medication rules, and merge logic (OR / AND). Register chunks there are not
 executed; they assume your DST connections and `mb_codelist()`.
 

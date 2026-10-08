@@ -71,8 +71,9 @@
 #     level            "group" (loaded by default) or "subgroup" (opt-in).
 #     subgroup_of      for a subgroup: the group-level key it belongs to.
 #     replaces_group   for a subgroup: TRUE = loading it drops subgroup_of
-#                      (diabetes, pulmonary). FALSE = the group stays and only
-#                      the shared codes move, via the overlap column
+#                      (diabetes, pulmonary, thyroid). FALSE = the group
+#                      stays and only the shared codes move, via the overlap
+#                      column
 #                      (rheumatoid_arthritis inside connective_tissue).
 #     status           "built" or "planned". Informational; a row whose CSV
 #                      does not exist is ignored either way.
@@ -155,7 +156,8 @@ MB_LEVEL_SYNONYMS <- c(group = "group", self = "group", member = "group",
 #'   * `FALSE` (default) - none. Only group-level keys are loaded.
 #'   * `TRUE` - every subgroup. The group keys they replace are dropped
 #'     (`diabetes` for `diabetes_type1` / `diabetes_type2`, `pulmonary` for
-#'     `asthma` / `copd`).
+#'     `asthma` / `copd`, `thyroid` for `hypothyroidism` /
+#'     `hyperthyroidism`).
 #'   * a character vector, e.g. `c("diabetes_type1", "diabetes_type2")` -
 #'     just those subgroups, again dropping the group they replace.
 #'
@@ -173,8 +175,9 @@ MB_LEVEL_SYNONYMS <- c(group = "group", self = "group", member = "group",
 #' @details
 #' **Groups and subgroups.** Some conditions exist at two levels. The
 #' group-level key is the one Prior counted (`diabetes`, `pulmonary`,
-#' `connective_tissue`); the subgroups are finer keys (`diabetes_type1`,
-#' `diabetes_type2`, `asthma`, `copd`, `rheumatoid_arthritis`). Count the
+#' `thyroid`, `connective_tissue`); the subgroups are finer keys
+#' (`diabetes_type1`, `diabetes_type2`, `asthma`, `copd`, `hypothyroidism`,
+#' `hyperthyroidism`, `rheumatoid_arthritis`). Count the
 #' group or its subgroups, never both. Which keys are subgroups is set in
 #' `condition_groups.csv` (bundled: `inst/extdata/condition_groups.csv`), with
 #' columns `group`, `group_label`, `group_type`, `condition`, `level`
@@ -190,7 +193,8 @@ MB_LEVEL_SYNONYMS <- c(group = "group", self = "group", member = "group",
 #' condition, as before.
 #' @return A data frame with the columns described at the top of this file.
 #' @examples
-#' # Default: every group-level condition, no subgroups
+#' # Default: every group-level condition (59 bundled keys), no subgroups.
+#' # The package reads its own bundled CSVs; you pass no file paths.
 #' codes <- mb_codelist()
 #' length(unique(codes$condition))
 #'
@@ -202,6 +206,10 @@ MB_LEVEL_SYNONYMS <- c(group = "group", self = "group", member = "group",
 #' # (the diabetes key itself is dropped, so nobody is counted twice)
 #' split <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
 #' "diabetes" %in% split$condition   # FALSE
+#'
+#' # The same for thyroid: hypothyroidism + hyperthyroidism replace thyroid
+#' thy <- mb_codelist(subgroups = c("hypothyroidism", "hyperthyroidism"))
+#' "thyroid" %in% thy$condition      # FALSE
 #'
 #' # Alcohol alone keeps organ codes; alcohol + liver drops K70 from alcohol
 #' alc <- mb_codelist(conditions = "alcohol")

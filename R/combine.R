@@ -190,8 +190,9 @@ mb_to_wide <- function(long, id_col = "pnr", value = "onset_date") {
 #'
 #' @section What this does not do:
 #' Conditions are counted independently here. Cross-condition exclusions
-#' (dyslipidemia unless IHD, approximate hypertension / distress rules) are
-#' an optional stage-2 pass via [mb_apply_exclusions()], not baked into
+#' (for example statins after IHD not counting towards dyslipidemia; rule
+#' table in [mb_exclusion_rules()]) are an optional stage-2 pass via
+#' [mb_apply_exclusions()] on `long` before [mb_to_wide()], not baked into
 #' extract or this counter. There is still no diagnosis+prescription AND
 #' logic here - that lives in [mb_merge_conditions()]. See
 #' `ASSUMPTIONS_AND_LIMITATIONS.txt` section 7.

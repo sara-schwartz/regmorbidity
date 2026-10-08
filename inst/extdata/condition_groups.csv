@@ -34,9 +34,9 @@ diabetes,Diabetes,key,diabetes_type2,subgroup,diabetes,TRUE,built,"Subgroup of d
 pulmonary,Chronic pulmonary disease,key,pulmonary,group,,,built,Group-level key (one pulmonary key as in Prior). Replaced by asthma / copd when those subgroups are loaded
 pulmonary,Chronic pulmonary disease,key,asthma,subgroup,pulmonary,TRUE,built,Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key; shared R03 drugs are in neither subgroup. Children under 6 and cystic fibrosis rules are not in the CSV
 pulmonary,Chronic pulmonary disease,key,copd,subgroup,pulmonary,TRUE,built,Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key; shared R03 drugs are in neither subgroup. COPD from age 30 and the cystic fibrosis rule are not in the CSV
-thyroid,Thyroid disorder,key,thyroid,group,,,built,"Group-level key (one thyroid key as in Prior). Subgroups planned, not built"
-thyroid,Thyroid disorder,key,hypothyroidism,subgroup,thyroid,TRUE,planned,"Planned subgroup of thyroid; no CSV yet, so mb_codelist() ignores this row"
-thyroid,Thyroid disorder,key,hyperthyroidism,subgroup,thyroid,TRUE,planned,"Planned subgroup of thyroid; no CSV yet, so mb_codelist() ignores this row"
+thyroid,Thyroid disorder,key,thyroid,group,,,built,Group-level key (one thyroid key as in Prior). Replaced by hypothyroidism / hyperthyroidism when those subgroups are loaded
+thyroid,Thyroid disorder,key,hypothyroidism,subgroup,thyroid,TRUE,built,"Subgroup of thyroid (opt-in; Sara 2026-10-07). Loading it drops the thyroid key; count thyroid OR its subgroups, never both. E01, E04, E06*, E07, H03B, H03C stay on thyroid only"
+thyroid,Thyroid disorder,key,hyperthyroidism,subgroup,thyroid,TRUE,built,"Subgroup of thyroid (opt-in; Sara 2026-10-07). Loading it drops the thyroid key; count thyroid OR its subgroups, never both. E00-E04, E06*, E07, H03A, H03C stay on thyroid only"
 hypertension,Hypertension,key,hypertension,group,,,built,Risk factor; kept outside heart
 dyslipidemia,Dyslipidaemia,key,dyslipidemia,group,,,built,
 pad,Peripheral artery disease,key,pad,group,,,built,Vascular; kept outside heart
@@ -64,4 +64,4 @@ schizophrenia,Schizophrenia or schizoaffective disorder,key,schizophrenia,group,
 dementia,Dementia,key,dementia,group,,,built,
 intellectual_disability,Intellectual disability,key,intellectual_disability,group,,,built,
 autism,Autism,key,autism,group,,,built,
-adhd,ADHD (hyperkinetic disorder),key,adhd,group,,,planned,"Accepted; no CSV yet, so mb_codelist() ignores this row"
+adhd,ADHD (hyperkinetic disorder),key,adhd,group,,,built,Built 2026-10-07 (Sara): F90 + N06BA (2/365) + guanfacine C02AC02; N06BA07/13/14 excluded (N09). Indication codes not used.

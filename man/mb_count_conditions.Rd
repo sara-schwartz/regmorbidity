@@ -54,8 +54,9 @@ Count how many of the conditions each person has
 \section{What this does not do}{
 
 Conditions are counted independently here. Cross-condition exclusions
-(dyslipidemia unless IHD, approximate hypertension / distress rules) are
-an optional stage-2 pass via \code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}}, not baked into
+(for example statins after IHD not counting towards dyslipidemia; rule
+table in \code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}}) are an optional stage-2 pass via
+\code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}} on \code{long} before \code{\link[=mb_to_wide]{mb_to_wide()}}, not baked into
 extract or this counter. There is still no diagnosis+prescription AND
 logic here - that lives in \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}. See
 \code{ASSUMPTIONS_AND_LIMITATIONS.txt} section 7.

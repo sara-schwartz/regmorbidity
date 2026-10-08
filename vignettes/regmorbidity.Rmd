@@ -23,7 +23,12 @@ core function list. This page does **not** repeat a full API inventory.
 
 Register chunks below are not executed. On DST, `lmdb` is your LMDB view
 (see the README) and `lpr` is the combined diagnosis table built in the next
-section. Load lists with `mb_codelist()`.
+section. Load lists with `mb_codelist()`. The examples in *Optional:
+cross-condition exclusion rules* are the exception: they run on small
+tables typed in by hand.
+
+The package currently ships 59 default condition keys (`adhd` included)
+and 7 opt-in subgroups (see *Groups and subgroups*).
 
 regmorbidity derives **condition indicators with dates** from Danish register
 data - hospital diagnoses (LPR) and dispensings (LMDB) - using editable CSV
@@ -167,9 +172,9 @@ cohort_with_conditions <- dplyr::left_join(cohort, wide, by = "pnr")
 
 cohort_with_conditions <- mb_count_conditions(cohort_with_conditions,
                                               as_of = "index_date")
-#> Counting 58 condition column(s): addisons, alcohol, allergy, ...
-# (58 with the default code list; the number follows the conditions you
-# extracted, e.g. 61 with mb_codelist(subgroups = TRUE).)
+#> Counting 59 condition column(s): addisons, adhd, alcohol, ...
+# (59 with the default code list; the number follows the conditions you
+# extracted, e.g. 63 with mb_codelist(subgroups = TRUE).)
 ```
 
 `cohort_with_conditions` is just a name for the joined table: your cohort
@@ -368,29 +373,316 @@ A person with no conditions keeps one row with 0. `tmerge()` must be called with
 
 Exclusions (below) are applied to `long` before this step, if you use them.
 
-## Optional: Prior exclusion rules (provisional)
+## Optional: cross-condition exclusion rules
 
-Extraction does **not** apply Prior's cross-condition exclusions.
+Extraction counts every condition on its own. Some evidence becomes
+ambiguous once another condition is present. A statin started after a heart
+attack is given whatever the lipid level, so it is no longer evidence of
+dyslipidaemia. Rules like that need the whole `long` table, so they run as an
+optional **stage 2**, after `mb_merge_all()`.
 
-Use `mb_apply_exclusions` when you already have a long or wide onset table and
-want an optional stage-2 pass. This is **provisional / first-pass**: incomplete
-versus Prior, and not part of the recommended five-step workflow. Distress was
-dropped from the default lists. Hypertension still has gaps around C03 / heart
-failure / CKD.
+Nothing is excluded unless you call `mb_apply_exclusions()`. It is not part
+of the five-step workflow in the README, and a count with exclusions is a
+different definition from a count without them. Say which one you report.
 
-Timing options (pass via `timing=`):
+### Which rules exist
 
-- **`"as_of"`** - default when `as_of` is given: apply exclusions relative to
-  that date.
-- **`"onset_order"`** - order by onset dates among conditions present.
-- **`"ever_ever"`** - if both conditions ever appear, apply the exclusion
-  regardless of timing.
+The rules are a CSV that ships with the package, one row per rule.
+`mb_exclusion_rules()` reads it. You do not write this table yourself.
+
+```{r}
+# The package supplies the rule table (inst/extdata/exclusion_rules.csv).
+rules <- mb_exclusion_rules()
+
+# One row per rule:
+#   kind   - person, ambiguous_drug or hierarchy (see below)
+#   target - the condition the rule can remove or narrow
+#   status - when the rule is applied (see "Choosing rules with status")
+rules[, c("rule_id", "kind", "target", "action", "status")]
+
+# Why each rule exists, and its sources, are in the same table:
+# rules$rationale and rules$sources
+```
+
+There are three kinds of rule.
+
+- **Person rules (P)** use sex or age. P01 removes `prostate` in women. P03
+  ignores metformin (A10BA02) as evidence of `diabetes` in women under 40,
+  where it is often given for polycystic ovary syndrome. P02 does nothing:
+  C02CA is already excluded from `hypertension` for everyone, so it prints a
+  message and moves on. P04 (pregnancy windows) is not implemented yet and is
+  skipped with a message even if you ask for it.
+
+- **Ambiguous-drug rules (E)** ignore the target's dispensings from the day
+  the other condition starts, then apply the target's own medication rule
+  (for example 2 dispensings within 365 days) again to what is left. The
+  diagnosis route is never touched. E01 to E03: statins after IHD,
+  stroke/TIA or PAD do not count towards `dyslipidemia`. E10 to E15:
+  antihypertensives after IHD, heart failure, CKD (diuretics), atrial
+  fibrillation (beta-blockers, verapamil/diltiazem), migraine (prophylactic
+  beta-blockers, candesartan) or liver disease (spironolactone, non-selective
+  beta-blockers) do not count towards `hypertension`. E16: analgesics in the
+  five years after cancer do not count towards `pain`.
+
+- **Hierarchy rules (H)** remove the whole target condition for a person.
+  H01 removes `pulmonary` when cystic fibrosis started first. H03 is the
+  whole-condition lipid rule from Prior et al. (2016): no `dyslipidemia`
+  while IHD is present. H02 (distress) is kept for reference only; distress
+  is not in the bundled lists.
+
+H01 targets the `pulmonary` group key. With `subgroups = TRUE` (asthma and
+copd instead of pulmonary) it finds no target and is skipped.
+
+### Choosing rules with status
+
+Every rule has one `status`. `mb_apply_exclusions()` applies only the rules
+whose status you name in `status =`.
+
+- **`"default"`** (used when you pass nothing): P01 to P03, E01 to E03,
+  E10 to E15, and H01.
+
+- **`"prior2016"`**: H03 only, the whole-condition lipid rule as in Prior's
+  algorithm. Use it on its own, instead of `"default"`, when you replicate
+  Prior.
+
+- **`"sensitivity"`**: E16 (analgesics after cancer). Add it for a
+  sensitivity analysis, for example `status = c("default", "sensitivity")`.
+
+- **`"option"`**: P04 (pregnancy windows). Not implemented yet; skipped
+  with a message.
+
+- **`"dormant"`**: H02. Never applied unless you name `"dormant"`.
+
+### What you supply
+
+The package supplies the rules and applies them. The data they run on comes
+from you:
+
+- **`long`** from `mb_merge_all()`. Keep its `icd_date`, `rx_date` and
+  `source` columns: the drug rules need them to keep the diagnosis route
+  while they drop dispensings. A `wide` table also works for person and
+  hierarchy rules, but it has no route columns, so drug rules are skipped
+  on it.
+
+- **`dispensings`**, for the ambiguous-drug rules and P03: LMDB rows already
+  collected into R as a data frame, with person id, full ATC and dispensing
+  date (defaults `pnr`, `atc`, `eksd`; other names via `id_col`, `atc_col`,
+  `date_col`). Without it, every drug rule is skipped with a message and the
+  condition stays exactly as extracted. **A missing input never drops a
+  whole condition.**
+
+- **`person`**, for the person rules: one row per person with `pnr` and
+  `sex`. The DST BEF coding `KOEN` works directly (1 = male, 2 = female,
+  as a number or as text), and so do `"M"` / `"F"`, `"male"` / `"female"`
+  and `"mand"` / `"kvinde"`. Any other value gives a warning, so a coding
+  the package does not know cannot silently switch the rules off. A
+  missing sex is treated as unknown, never as female. P03 also
+  needs age, either an `age_at_dispensing` column or a `birthdate` column
+  (age is then taken at the person's first dispensing in `dispensings`).
+  Without `person`, P01 and P03 are skipped with a message.
+
+- **`excluder_onsets`**, for excluders that are ICD codes rather than
+  condition keys: one row per person and code, with columns `pnr`,
+  `code_or_condition` and `onset_date` (the first date of that code). E02
+  needs it for the stroke/TIA codes (I63, I64, I69.3, I69.4, G45 except
+  G45.4; haemorrhagic stroke is left out on purpose). H01 uses the
+  `cystic_fibrosis` key when it is in `long`, and `excluder_onsets` with E84
+  otherwise. Without it, those rules are skipped with a message.
+
+On DST, collect only the dispensings the rules can use, for the people who
+have a target condition. Not executed here:
 
 ```{r, eval = FALSE}
-# long from mb_merge_all() / mb_load_conditions(), or wide from mb_to_wide()
-long2 <- mb_apply_exclusions(long, as_of = as.Date("2015-01-01"))
-# timing: "as_of" (default when as_of given), "onset_order", or "ever_ever"
+# On DST: lmdb is your lazy LMDB table, long is from mb_merge_all() and
+# codes is the code list you extracted with. The package does NOT collect
+# LMDB for you: a full collect can close a DST session.
+
+# 1. Conditions that have drug rules, and the ATC codes of those conditions
+targets      <- c("dyslipidemia", "hypertension", "diabetes", "pain")
+target_atc   <- codes$code[codes$condition %in% targets & codes$vocab_id == "ATC"]
+atc3         <- unique(substr(target_atc, 1, 3))  # coarse filter; the package
+                                                  # matches the exact codes
+
+# 2. People who have at least one of those conditions
+target_people <- data.frame(pnr = unique(long$pnr[long$condition %in% targets]))
+
+# 3. Their dispensings of those drugs, from the same `from` as your extract.
+#    copy = TRUE sends the id list into DuckDB, so the filter runs there.
+my_dispensings <- lmdb %>%
+  filter(eksd >= as.Date("1997-01-01"), substr(atc, 1, 3) %in% atc3) %>%
+  semi_join(target_people, by = "pnr", copy = TRUE) %>%
+  select(pnr, atc, eksd) %>%
+  collect()
+
+# 4. Sex from YOUR population table (BEF). KOEN can be passed as it is:
+#    the package reads 1 = male and 2 = female (check your codebook). Any
+#    other code gives a warning naming the column and example values.
+my_persons <- data.frame(pnr = bef$pnr, sex = bef$koen)
+
+long_excl <- mb_apply_exclusions(long, dispensings = my_dispensings,
+                                 person = my_persons, codes = codes)
 ```
+
+### Order and timing
+
+Rules run in a fixed order: **person, then drug, then hierarchy**. Each
+excluder condition is used as extracted; it is not first reduced by other
+rules.
+
+Timing is set per rule in the CSV, not by an argument:
+
+- **`onset_order`** (all default rules): a hierarchy rule removes the target
+  only when the excluder started on or before the target's onset. A drug
+  rule ignores only dispensings on or after the excluder's onset. A
+  condition that started before the excluder is **never removed
+  retroactively**: there is no `ever_ever` mode.
+
+- **`as_of`** (H03 and H02): both conditions must have started on or before
+  the date you pass in `as_of =`, one date for everyone. Which came first
+  does not matter here: dyslipidaemia that started before IHD is removed
+  too, as in Prior's algorithm. Without `as_of`, these rules are skipped
+  with a message; they never fall back to "ever, at any time".
+
+### Examples
+
+The examples below run as written. The small data frames stand in for what
+`mb_merge_all()` and your own registers would give you.
+
+```{r}
+# The code list is needed to re-apply each condition's medication rule
+# (min_prescriptions within window_days). Load it once and pass it on.
+codes <- mb_codelist()
+```
+
+**Hierarchy (H01).** Person a got cystic fibrosis before pulmonary disease,
+so pulmonary is removed. Person c had pulmonary disease first, so it stays.
+Without `quiet = TRUE` the function lists every rule it skipped and why:
+
+```{r}
+# long: what mb_merge_all() returns (here typed in by hand)
+long <- data.frame(
+  pnr        = c("a", "a", "b", "c", "c"),
+  condition  = c("cystic_fibrosis", "pulmonary", "pulmonary",
+                 "pulmonary", "cystic_fibrosis"),
+  onset_date = as.Date(c("2005-01-01", "2008-01-01", "2008-01-01",
+                         "2003-01-01", "2010-01-01"))
+)
+
+# Default rules. The messages say which rules ran and which were skipped.
+mb_apply_exclusions(long, codes = codes)
+```
+
+**Person rule (P01).** Without a `person` table P01 is skipped; with one,
+prostate is removed for the woman:
+
+```{r}
+long <- data.frame(
+  pnr        = c("a", "b"),
+  condition  = "prostate",
+  onset_date = as.Date(c("2012-01-01", "2013-01-01"))
+)
+
+# person: YOUR table, one row per person, with sex (here typed in by hand)
+person <- data.frame(pnr = c("a", "b"), sex = c("M", "F"))
+
+mb_apply_exclusions(long, codes = codes, quiet = TRUE)                   # both kept
+mb_apply_exclusions(long, person = person, codes = codes, quiet = TRUE)  # b removed
+
+# The DST BEF coding KOEN works as it is: 1 = male, 2 = female.
+person_bef <- data.frame(pnr = c("a", "b"), sex = c(1, 2))
+mb_apply_exclusions(long, person = person_bef, codes = codes, quiet = TRUE)  # b removed
+```
+
+**Ambiguous drug (E01).** Three people with IHD from 2010-01-01 and statin
+dispensings. Person d's two statins are before IHD and still count. Person
+e's are after IHD and are ignored, and e has no lipid diagnosis, so
+dyslipidaemia is removed. Person f's statins are ignored too, but f also has
+an E78 diagnosis, so dyslipidaemia stays with the diagnosis date as onset:
+
+```{r}
+# long with the route columns, as mb_merge_all() returns it
+long <- data.frame(
+  pnr        = c("d", "d", "e", "e", "f", "f"),
+  condition  = c("ihd", "dyslipidemia", "ihd", "dyslipidemia",
+                 "ihd", "dyslipidemia"),
+  onset_date = as.Date(c("2010-01-01", "2009-06-01", "2010-01-01",
+                         "2010-06-01", "2010-01-01", "2010-06-01")),
+  icd_date   = as.Date(c("2010-01-01", NA, "2010-01-01", NA,
+                         "2010-01-01", "2011-05-01")),
+  rx_date    = as.Date(c(NA, "2009-06-01", NA, "2010-06-01",
+                         NA, "2010-06-01")),
+  source     = c("diagnosis", "medication", "diagnosis", "medication",
+                 "diagnosis", "both")
+)
+
+# dispensings: YOUR LMDB rows, collected into R (C10AA01 = simvastatin)
+dispensings <- data.frame(
+  pnr  = c("d", "d", "e", "e", "f", "f"),
+  atc  = "C10AA01",
+  eksd = as.Date(c("2009-01-01", "2009-06-01", "2010-03-01",
+                   "2010-06-01", "2010-03-01", "2010-06-01"))
+)
+
+# Without dispensings the drug rules are skipped: nothing changes.
+nrow(mb_apply_exclusions(long, codes = codes, quiet = TRUE))  # still 6 rows
+
+# With dispensings: e's dyslipidemia is gone, f's is now diagnosis-only.
+mb_apply_exclusions(long, dispensings = dispensings, codes = codes,
+                    quiet = TRUE)
+```
+
+**ICD-only excluder (E02).** Ischaemic stroke is not a condition key of its
+own in the rule, so its first date comes in through `excluder_onsets`:
+
+```{r}
+long <- data.frame(
+  pnr = "g", condition = "dyslipidemia",
+  onset_date = as.Date("2012-06-01"),
+  icd_date = as.Date(NA), rx_date = as.Date("2012-06-01"),
+  source = "medication"
+)
+dispensings <- data.frame(
+  pnr = "g", atc = "C10AA05",                     # atorvastatin
+  eksd = as.Date(c("2012-02-01", "2012-06-01"))
+)
+
+# excluder_onsets: YOUR first date per person of the excluder ICD code
+# (here I63.4, cerebral infarction, from LPR)
+excluder_onsets <- data.frame(
+  pnr = "g", code_or_condition = "I634", onset_date = as.Date("2012-01-15")
+)
+
+# Both statins are after the stroke, so g's dyslipidemia is removed.
+mb_apply_exclusions(long, dispensings = dispensings,
+                    excluder_onsets = excluder_onsets,
+                    codes = codes, quiet = TRUE)
+```
+
+**Prior replication (H03).** The `as_of` rule removes dyslipidaemia when
+both it and IHD started on or before the date. Without `as_of` it is
+skipped:
+
+```{r}
+long <- data.frame(
+  pnr        = c("h", "h"),
+  condition  = c("dyslipidemia", "ihd"),
+  onset_date = as.Date(c("2010-01-01", "2012-01-01"))
+)
+
+# No as_of: H03 is skipped with a message (no ever_ever fallback).
+mb_apply_exclusions(long, status = "prior2016", codes = codes)
+
+# IHD present by 2015-01-01: dyslipidemia removed.
+mb_apply_exclusions(long, status = "prior2016", as_of = "2015-01-01",
+                    codes = codes, quiet = TRUE)
+
+# On 2011-01-01 IHD had not started yet: dyslipidemia kept.
+mb_apply_exclusions(long, status = "prior2016", as_of = "2011-01-01",
+                    codes = codes, quiet = TRUE)
+```
+
+After exclusions, carry on with `mb_to_wide()` and `mb_count_conditions()`
+as in the README.
 
 ## Groups and subgroups
 
@@ -399,8 +691,15 @@ used in a multimorbidity count. A **subgroup** is a thinner list for studies
 that need the split:
 
 - `diabetes` (group): `diabetes_type1`, `diabetes_type2` (subgroups)
+
 - `pulmonary` (group): `asthma`, `copd` (subgroups)
+
+- `thyroid` (group): `hypothyroidism` (E00, E02, E03, H03A) and
+  `hyperthyroidism` (E05, H03B) (subgroups)
+
 - `connective_tissue` (group): `rheumatoid_arthritis` (subgroup, M05/M06 only)
+
+Every other bundled key, `adhd` included, is a group with no subgroups.
 
 There are only two levels, and the rule is simple: **count a group or its
 subgroups, never both.** A person with E11 and A10B dispensings would
@@ -421,9 +720,10 @@ what is loaded.
 ```{r, eval = FALSE}
 # ------------------------------------------------------------------
 # 1. Default load: groups only
-# The 58 group-level keys. diabetes, pulmonary and connective_tissue are
-# in; diabetes_type1, diabetes_type2, asthma, copd and
-# rheumatoid_arthritis are NOT. This is what a multimorbidity count wants.
+# The 59 group-level keys. diabetes, pulmonary, thyroid and
+# connective_tissue are in; diabetes_type1, diabetes_type2, asthma, copd,
+# hypothyroidism, hyperthyroidism and rheumatoid_arthritis are NOT. This is
+# what a multimorbidity count wants.
 # ------------------------------------------------------------------
 codes <- mb_codelist()
 "diabetes" %in% codes$condition         # TRUE
@@ -438,21 +738,25 @@ mb_condition_groups()
 # 2. subgroups = TRUE: every subgroup instead of its group
 #   diabetes          -> diabetes_type1 + diabetes_type2  (diabetes gone)
 #   pulmonary         -> asthma + copd                    (pulmonary gone)
+#   thyroid           -> hypothyroidism + hyperthyroidism (thyroid gone)
 #   connective_tissue -> stays, but M05/M06 move to rheumatoid_arthritis
-# 61 keys in all. Nobody is counted twice for the same disease.
+# 63 keys in all. Nobody is counted twice for the same disease.
 # ------------------------------------------------------------------
 codes <- mb_codelist(subgroups = TRUE)
-c("diabetes", "pulmonary") %in% codes$condition   # FALSE FALSE
-"connective_tissue" %in% codes$condition           # TRUE
+c("diabetes", "pulmonary", "thyroid") %in% codes$condition  # FALSE FALSE FALSE
+"connective_tissue" %in% codes$condition                     # TRUE
 ```
 
 ```{r, eval = FALSE}
 # ------------------------------------------------------------------
 # 3. Only the diabetes split
 # Name the subgroups you want. diabetes is replaced by its two types;
-# pulmonary and connective_tissue stay exactly as in the default load.
+# every other group stays exactly as in the default load.
 # ------------------------------------------------------------------
 codes <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
+
+# The same for thyroid: hypothyroidism and hyperthyroidism replace thyroid.
+codes <- mb_codelist(subgroups = c("hypothyroidism", "hyperthyroidism"))
 
 # A type 1 study only: load that one key and nothing else.
 t1 <- mb_codelist(conditions = "diabetes_type1")
@@ -496,11 +800,18 @@ They are written in the CSV notes and are not applied by the package:
 - COPD is counted only from age 30 in RUKS and Hvidberg 2016; events before
   30 are ignored.
 - RUKS drops asthma contacts for children under 6.
-- RUKS drops asthma and COPD from the date of cystic fibrosis (E84).
+- RUKS drops asthma and COPD from the date of cystic fibrosis (E84). The
+  optional exclusion rule H01 does this for the `pulmonary` group key only
+  (see *Optional: cross-condition exclusion rules* above), not for the
+  `asthma` and `copd` subgroups.
 - One diabetes type per person: a person can meet both `diabetes_type1`
   (E10, insulin) and `diabetes_type2` (E11, A10B). The lists do not choose
   between them. Insulin-treated type 2 patients without A10B or E11 are
   missed by `diabetes_type2`.
+- One thyroid direction per person: a person can meet both
+  `hypothyroidism` and `hyperthyroidism` (for example hypothyroidism after
+  treatment for Graves' disease). The lists do not choose between them.
+  E01, E04, E06, E07 and H03C stay on `thyroid` only.
 
 Apply these in your analysis if your study needs them. For a validated
 diabetes type classification on Danish registers, use

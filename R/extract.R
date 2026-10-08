@@ -41,7 +41,8 @@
 #
 # SEE ALSO
 #   ASSUMPTIONS_AND_LIMITATIONS.txt - what the rules mean and where they came
-#   from. TODO.txt section 0 - the three rules still to be agreed with Jie.
+#   from. Cross-condition exclusions are not applied here: they are the
+#   optional stage 2 in R/exclusions.R (rule table exclusion_rules.csv).
 #
 # CONTENTS
 #   1. Constants

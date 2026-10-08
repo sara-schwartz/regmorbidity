@@ -24,7 +24,8 @@ help page.
 \describe{
 \item{\code{\link[=mb_codelist]{mb_codelist()}}}{load/filter lists (\verb{conditions=}, \verb{vocab=}).
 Default = group-level keys only; \verb{subgroups=} loads subgroups such as
-diabetes_type1 / diabetes_type2 instead of the group they belong to}
+diabetes_type1 / diabetes_type2 or hypothyroidism / hyperthyroidism
+instead of the group they belong to}
 \item{\code{\link[=mb_condition_groups]{mb_condition_groups()}}}{which keys are groups and which are
 subgroups (reads \code{condition_groups.csv})}
 \item{\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}}{LPR onset}
@@ -72,11 +73,19 @@ the code list.}
 }
 }
 
-\section{Provisional}{
+\section{Optional stage 2 (exclusions)}{
 
 \describe{
-\item{\code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}}}{optional stage-2; incomplete vs Prior;
-not part of the recommended workflow. HTN still has C03 / HF / CKD gaps.}
+\item{\code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}}}{the bundled rule table
+(\code{inst/extdata/exclusion_rules.csv}): one row per rule, with kind,
+target, status, rationale and sources}
+\item{\code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}}}{apply the rules whose \code{status} you name
+(\code{"default"} unless you say otherwise; also \code{"prior2016"},
+\code{"sensitivity"}, \code{"option"}, \code{"dormant"}). Order: person, drug,
+hierarchy. Drug rules need \code{dispensings}, person rules a \code{person}
+table with sex, ICD-only excluders \code{excluder_onsets}. A rule whose
+input is missing is skipped with a message; it never drops a whole
+condition}
 }
 }
 

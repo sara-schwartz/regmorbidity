@@ -2,83 +2,150 @@
 % Please edit documentation in R/exclusions.R
 \name{mb_apply_exclusions}
 \alias{mb_apply_exclusions}
-\title{Apply Prior's cross-condition exclusion rules (optional stage 2)}
+\title{Apply schema exclusion rules (optional stage 2)}
 \usage{
 mb_apply_exclusions(
   long_or_wide,
+  dispensings = NULL,
+  person = NULL,
+  excluder_onsets = NULL,
+  rules = NULL,
+  status = "default",
   as_of = NULL,
-  timing = c("as_of", "onset_order", "ever_ever"),
+  codes = NULL,
   id_col = "pnr",
+  atc_col = "atc",
+  date_col = "eksd",
   quiet = FALSE
 )
 }
 \arguments{
-\item{long_or_wide}{Long result (\code{condition} + \code{onset_date} columns) or wide
-result (one date column per condition).}
+\item{long_or_wide}{Long result (\code{condition} + \code{onset_date} columns; ideally
+also \code{icd_date}, \code{rx_date}, \code{source} from \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}) or a
+wide result (one date column per condition).}
 
-\item{as_of}{Optional index date. With \code{timing = "as_of"}, a condition is
-treated as present only when its onset is on or before this date.}
+\item{dispensings}{Optional dispensing-level data frame for \code{drop_rx_codes}
+(columns \code{pnr} / \code{id_col}, an ATC column, a date column). If omitted,
+every \code{drop_rx_codes} rule is skipped with a message.}
 
-\item{timing}{One of \code{"as_of"}, \code{"onset_order"}, \code{"ever_ever"}. See Details.}
+\item{person}{Optional person table with \code{id_col} and at least \code{sex} (for
+P01 / P03). May also carry \code{birthdate} or \code{age_at_dispensing} for P03.
+Recognised \code{sex} codes (case and surrounding spaces ignored):
+female = \code{2} (DST BEF \code{KOEN}, integer, numeric or \code{"2"}), \code{"F"},
+\code{"female"}, \code{"K"}, \code{"kvinde"}, \code{"W"}, \code{"woman"}; male = \code{1} (BEF
+\code{KOEN}), \code{"M"}, \code{"male"}, \code{"mand"}, \code{"man"}. So a BEF \code{KOEN} column can
+be passed as \code{sex} directly, without recoding. Any other non-missing
+value gives a warning naming the column and example values (it would
+otherwise silently match no one). \code{NA} or blank is treated as unknown,
+never as female; the number of such persons is reported in the
+messages unless \code{quiet = TRUE}.}
+
+\item{excluder_onsets}{Optional data frame with columns \code{id_col},
+\code{code_or_condition}, \code{onset_date}. Use for ICD-only excluders that are not
+already condition keys in \code{long} (E02 stroke/TIA codes, H01 \code{E84} when
+\code{cystic_fibrosis} is not in \code{long}).}
+
+\item{rules}{Rule table. Default \code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}}.}
+
+\item{status}{Character vector of rule statuses to apply. Default
+\code{"default"}. Use \code{"prior2016"} for Prior replication. \code{"dormant"} is off
+unless named here.}
+
+\item{as_of}{Optional index date. Required for rules whose \code{timing} is
+\code{"as_of"}; those rules are skipped if this is \code{NULL}.}
+
+\item{codes}{Code list used to re-apply min_prescriptions / window_days and
+to filter target ATC codes for \code{drop_rx_codes}. Default \code{\link[=mb_codelist]{mb_codelist()}}.}
 
 \item{id_col}{Person id column name.}
 
-\item{quiet}{Suppress informational messages about skipped / approximate
-rules.}
+\item{atc_col, date_col}{Column names in \code{dispensings}.}
+
+\item{quiet}{Suppress informational messages about skipped rules.}
 }
 \value{
 The same shape as \code{long_or_wide}. Long: excluded person-condition
-rows are dropped. Wide: excluded cells are set to \code{NA}.
+rows are dropped (and medication-route fields may be rewritten). Wide:
+excluded cells are set to \code{NA}.
 }
 \description{
-Runs after extraction and merge. Operates on \strong{condition presence} using
-onset dates already in a long table (\code{pnr}, \code{condition}, \code{onset_date}) or a
-wide table from \code{\link[=mb_to_wide]{mb_to_wide()}}. Does \strong{not} re-query the register and is
-not called from \code{\link[=mb_extract_medication]{mb_extract_medication()}} / \code{\link[=mb_extract_medication_batch]{mb_extract_medication_batch()}} /
-\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}.
+Runs after extraction and merge. Reads rules from
+\code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}} (the bundled \code{exclusion_rules.csv}) and applies those
+whose \code{status} you ask for. Default is \code{status = "default"}. Pass
+\code{status = "prior2016"} to reproduce Prior's whole-condition lipid drop (H03)
+instead of the medication-only defaults. \code{dormant} rules are never applied
+unless you name that status explicitly.
 }
 \details{
-Default timing is \code{"as_of"} when \code{as_of} is given, otherwise \code{"ever_ever"}.
-If you pass \code{timing = "as_of"} with \code{as_of = NULL}, the function falls back
-to \code{"ever_ever"} with a message.
+\strong{Timing comes from each rule row} (\code{onset_order} or \code{as_of}). There is no
+package-wide \code{ever_ever} default. An \code{as_of} rule with no \code{as_of} date is
+skipped with a message (it does not fall back to ever-ever).
 
-\strong{Timing}
+\strong{Actions}
 \describe{
-\item{\code{ever_ever}}{Drop the target if the person ever has any excluding
-condition (any onset date).}
-\item{\code{onset_order}}{Drop the target only if an excluding condition's
-onset is on or before the target's onset.}
-\item{\code{as_of}}{Drop the target if, at \code{as_of}, both the target and an
-excluding condition are present (onset \eqn{\le} \code{as_of}).}
+\item{\code{drop_condition}}{Remove the target person-row (both routes) when
+the excluder is present under the rule's timing. Used for hierarchy
+(H01, H03) and for person rule P01 (prostate in women).}
+\item{\code{drop_rx_codes}}{Ignore matching ATC dispensings on or after the
+excluder onset, re-apply the target's min_prescriptions / window_days,
+keep the diagnosis route, recompute onset. \strong{Requires} \code{dispensings}
+and route columns (\code{icd_date}, \code{rx_date}) on \code{long}. Without them the
+rule is skipped with a message; the whole condition is never wiped.}
+\item{\code{keep_rx_codes}}{P02 would lift the C02CA exclude for women. The
+hypertension CSV already has C02CA as \code{exclude=TRUE} for everyone, so
+P02 is a no-op with a message.}
 }
 
-\strong{Default Prior rules (package condition keys)}
-\itemize{
-\item \code{dyslipidemia} excluded if \code{ihd} (Prior \code{r_lipid}).
-\item \code{hypertension} excluded if \code{ihd} - \strong{approximate}. Prior's \code{r_bt}
-also needs heart failure, and a separate diuretic arm that further
-excludes kidney disease. Those conditions are not in the bundled ATC
-lists, and C03 is folded into the hypertension CSV, so the Prior
-diuretic arm cannot be expressed until lists are split (clinician + Jie).
-\item \code{distress} excluded if \code{bipolar} or \code{dementia}. Prior also names
-emotion, schizophrenia, and eating disorder, which are not yet
-extractable here; those limbs are skipped with a message.
-}
+\strong{Evaluation order}: person (P), then ambiguous drug (E), then hierarchy
+(H). Excluders are taken as already derived; they are not reduced by other
+rules first.
 
-A rule whose \strong{target} is absent from the data is skipped. An excluding
-condition absent from the data is skipped for that rule (provisional).
+\strong{Statuses} in the bundled table: \code{default} (P01-P03, E01-E03, E10-E15,
+H01), \code{prior2016} (H03), \code{sensitivity} (E16), \code{option} (P04, not
+implemented; skipped with a message) and \code{dormant} (H02).
+
+A rule whose input is missing (no \code{dispensings}, no \code{person}, no
+\code{excluder_onsets} for an ICD-only excluder, no \code{as_of} for an \code{as_of}
+rule) is skipped with a message. A missing input never drops a whole
+condition.
 }
 \examples{
+# `long` is what mb_merge_all() returns; here it is typed in by hand.
+# Person a has dyslipidemia (2010) and later IHD (2012); b has
+# dyslipidemia only. All onsets come from diagnoses.
 long <- data.frame(
   pnr        = c("a", "a", "b"),
   condition  = c("dyslipidemia", "ihd", "dyslipidemia"),
-  onset_date = as.Date(c("2010-01-01", "2012-01-01", "2011-01-01"))
+  onset_date = as.Date(c("2010-01-01", "2012-01-01", "2011-01-01")),
+  icd_date   = as.Date(c("2010-01-01", "2012-01-01", "2011-01-01")),
+  rx_date    = as.Date(c(NA, NA, NA)),
+  source     = c("diagnosis", "diagnosis", "diagnosis"),
+  stringsAsFactors = FALSE
 )
 
-# Dyslipidemia is dropped for a, who also has ischaemic heart disease
-mb_apply_exclusions(long, timing = "ever_ever", quiet = TRUE)
+# Default rules. E01 (statins after IHD) needs your dispensing rows; none
+# are passed, so it is skipped and every row stays.
+out <- mb_apply_exclusions(long, quiet = TRUE)
+nrow(out) == 3
+
+# Prior replication: H03 drops the whole dyslipidemia row when both it and
+# IHD started on or before as_of.
+prior <- mb_apply_exclusions(long, status = "prior2016",
+                             as_of = as.Date("2015-01-01"), quiet = TRUE)
+!("dyslipidemia" \%in\% prior$condition[prior$pnr == "a"])
+
+# Person rule P01 (prostate in women) needs YOUR person table with sex.
+long_p <- data.frame(pnr = c("m", "w"), condition = "prostate",
+                     onset_date = as.Date("2012-01-01"))
+person <- data.frame(pnr = c("m", "w"), sex = c("M", "F"))
+mb_apply_exclusions(long_p, person = person, quiet = TRUE)  # w removed
+
+# DST BEF KOEN coding works as it is: 1 = male, 2 = female.
+person_bef <- data.frame(pnr = c("m", "w"), sex = c(1L, 2L))
+mb_apply_exclusions(long_p, person = person_bef, quiet = TRUE)  # w removed
 }
 \seealso{
-\code{\link[=mb_merge_all]{mb_merge_all()}}, \code{\link[=mb_to_wide]{mb_to_wide()}}, \code{\link[=mb_count_conditions]{mb_count_conditions()}},
-\code{DECISIONS.md} section 5.1.
+\code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}}, \code{\link[=mb_merge_all]{mb_merge_all()}}, \code{\link[=mb_to_wide]{mb_to_wide()}}, and
+\code{vignette("regmorbidity")} (section \emph{Optional: cross-condition exclusion
+rules}) for what each rule needs and more examples.
 }

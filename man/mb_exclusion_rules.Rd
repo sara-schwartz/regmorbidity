@@ -2,11 +2,34 @@
 % Please edit documentation in R/exclusions.R
 \name{mb_exclusion_rules}
 \alias{mb_exclusion_rules}
-\title{Prior's three rules, mapped to bundled condition keys}
+\title{Load the bundled exclusion rules}
 \usage{
-mb_exclusion_rules()
+mb_exclusion_rules(path = NULL)
+}
+\arguments{
+\item{path}{Optional path to an exclusion-rules CSV. \code{NULL} = the file
+bundled with the package.}
+}
+\value{
+A data frame with the schema columns (\code{rule_id}, \code{kind}, \code{target},
+\code{action}, \code{target_atc}, \code{excluder_condition}, \code{excluder_icd},
+\code{excluder_window_days}, \code{person_rule}, \code{timing}, \code{status}, \code{strength},
+\code{sources}, \code{rationale}).
 }
 \description{
-Prior's three rules, mapped to bundled condition keys
+Reads \code{inst/extdata/exclusion_rules.csv} (or a path you pass) and returns it
+as a data frame, one row per rule. \code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}} calls this by
+default. The \code{rationale} and \code{sources} columns say why each rule exists.
+\code{vignette("regmorbidity")}, section \emph{Optional: cross-condition exclusion
+rules}, explains the kinds of rule and the \code{status} values.
 }
-\keyword{internal}
+\examples{
+# The package ships the rule table; you do not write it yourself.
+rules <- mb_exclusion_rules()
+
+# Which rules run when you call mb_apply_exclusions() with no status=:
+rules[rules$status == "default", c("rule_id", "kind", "target", "action")]
+
+# How many rules there are per status
+table(rules$status)
+}

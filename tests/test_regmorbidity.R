@@ -88,22 +88,23 @@ ok <- function(label, cond) {
 
 cat("\n=== 1. code list loads and validates ===\n")
 codes <- mb_codelist(CODES)
-# 63 bundled CSVs. The default load is group-level keys only (58): the five
-# subgroups (diabetes_type1, diabetes_type2, asthma, copd, rheumatoid_arthritis)
-# are opt-in through subgroups= (condition_groups.csv, Sara 2026-10-06).
-# 58 = 38 (2026-10-02) + 19 keys added in that release + congenital_other.
-# Rows: raw default 594; resolve_overlaps (on by default) drops the 4 alcohol
+# 66 bundled CSVs. The default load is group-level keys only (59): the seven
+# subgroups (diabetes_type1, diabetes_type2, asthma, copd, rheumatoid_arthritis,
+# hypothyroidism, hyperthyroidism) are opt-in through subgroups=
+# (condition_groups.csv, Sara 2026-10-06 / thyroid subgroups 2026-10-07).
+# 59 = 58 (2026-10-06) + adhd (Sara 2026-10-07).
+# Rows: raw default 600; resolve_overlaps (on by default) drops the 4 alcohol
 # overlap rows K70/K860/G621/I426 because liver, chronic_pancreatitis,
-# neuropathy and heart_failure are all loaded -> 590.
-ok("58 group-level conditions by default (distress archived)",
-   length(unique(codes$condition)) == 58)
-ok("590 rows after default overlap resolution (594 minus 4)",
-   nrow(codes) == 590)
-ok("default load with resolve_overlaps=FALSE is 594 rows",
-   nrow(mb_codelist(CODES, resolve_overlaps = FALSE)) == 594)
+# neuropathy and heart_failure are all loaded -> 596.
+ok("59 group-level conditions by default (distress archived)",
+   length(unique(codes$condition)) == 59)
+ok("596 rows after default overlap resolution (600 minus 4)",
+   nrow(codes) == 596)
+ok("default load with resolve_overlaps=FALSE is 600 rows",
+   nrow(mb_codelist(CODES, resolve_overlaps = FALSE)) == 600)
 raw_all <- mb_codelist_raw(CODES)
-ok("raw folder read: 63 condition keys, 633 rows",
-   length(unique(raw_all$condition)) == 63 && nrow(raw_all) == 633)
+ok("raw folder read: 66 condition keys, 645 rows",
+   length(unique(raw_all$condition)) == 66 && nrow(raw_all) == 645)
 ok("pain needs 4",  unique(codes$min_prescriptions[codes$condition == "pain"]) == 4)
 ok("window 365",    unique(codes$window_days[codes$condition == "hypertension"]) == 365)
 ok("HTN excludes C02CA (prostate ATC)",
@@ -232,28 +233,29 @@ cat("\n=== 1c. groups and subgroups ===\n")
 # Two levels only. A person is counted under a group OR under its subgroups,
 # never both (Sara 2026-10-06). condition_groups.csv drives the choice.
 SUBGROUPS <- c("diabetes_type1", "diabetes_type2", "asthma", "copd",
-               "rheumatoid_arthritis")
+               "rheumatoid_arthritis", "hypothyroidism", "hyperthyroidism")
 keys_of <- function(x) sort(unique(x$condition))
 
 # Default: groups only. No subgroup key is loaded; the groups they belong to are.
 ok("default load has no subgroup keys",
    !any(SUBGROUPS %in% codes$condition))
-ok("default load keeps diabetes, pulmonary and connective_tissue",
-   all(c("diabetes", "pulmonary", "connective_tissue") %in% codes$condition))
+ok("default load keeps diabetes, pulmonary, thyroid and connective_tissue",
+   all(c("diabetes", "pulmonary", "thyroid", "connective_tissue") %in%
+       codes$condition))
 ok("default connective_tissue still has M05 and M06 (RA not loaded)",
    all(c("M05", "M06") %in%
        codes$code[codes$condition == "connective_tissue"]))
 
-# subgroups = TRUE: every built subgroup in; diabetes and pulmonary out
+# subgroups = TRUE: every built subgroup in; diabetes, pulmonary and thyroid out
 # (their subgroups replace them); connective_tissue stays but loses M05/M06
 # through overlap=rheumatoid_arthritis.
 sub_all <- mb_codelist(CODES, subgroups = TRUE)
-ok("subgroups=TRUE: 61 conditions, 605 rows",
-   length(unique(sub_all$condition)) == 61 && nrow(sub_all) == 605)
-ok("subgroups=TRUE loads all five subgroups",
+ok("subgroups=TRUE: 63 conditions, 598 rows",
+   length(unique(sub_all$condition)) == 63 && nrow(sub_all) == 598)
+ok("subgroups=TRUE loads all seven subgroups",
    all(SUBGROUPS %in% sub_all$condition))
-ok("subgroups=TRUE drops diabetes and pulmonary",
-   !any(c("diabetes", "pulmonary") %in% sub_all$condition))
+ok("subgroups=TRUE drops diabetes, pulmonary and thyroid",
+   !any(c("diabetes", "pulmonary", "thyroid") %in% sub_all$condition))
 ok("subgroups=TRUE keeps connective_tissue",
    "connective_tissue" %in% sub_all$condition)
 ok("subgroups=TRUE: connective_tissue has no M05/M06",
@@ -336,6 +338,26 @@ ok("no R03 code is in both asthma and copd",
    !length(intersect(fcodes("asthma"), fcodes("copd"))))
 ok("rheumatoid_arthritis is M05-M06 only",
    identical(fcodes("rheumatoid_arthritis"), c("M05", "M06")))
+ok("hypothyroidism is E00, E02, E03 + H03A",
+   identical(fcodes("hypothyroidism"), c("E00", "E02", "E03", "H03A")))
+ok("hyperthyroidism is E05 + H03B",
+   identical(fcodes("hyperthyroidism"), c("E05", "H03B")))
+ok("thyroid subgroups use the group rule (2 in 365 days)",
+   all(fine$min_prescriptions[fine$condition %in%
+                               c("hypothyroidism", "hyperthyroidism")] == 2) &&
+   all(fine$window_days[fine$condition %in%
+                        c("hypothyroidism", "hyperthyroidism")] == 365))
+ok("no code is in both hypothyroidism and hyperthyroidism",
+   !length(intersect(fcodes("hypothyroidism"), fcodes("hyperthyroidism"))))
+thy_only <- mb_codelist(CODES, subgroups = c("hypothyroidism", "hyperthyroidism"))
+ok("subgroups=c(hypothyroidism,hyperthyroidism) drops thyroid",
+   all(c("hypothyroidism", "hyperthyroidism") %in% thy_only$condition) &&
+   !"thyroid" %in% thy_only$condition)
+ok("groups unchanged: thyroid still has full Prior list",
+   identical(sort(unique(codes$code[codes$condition == "thyroid"])),
+             c("E00", "E01", "E02", "E03", "E04", "E05",
+               "E061", "E062", "E063", "E064", "E065", "E066", "E067", "E068", "E069",
+               "E07", "H03A", "H03B", "H03C")))
 ok("groups unchanged: pulmonary still R03A-R03D + J40-J46",
    identical(sort(unique(codes$code[codes$condition == "pulmonary"])),
              c("J40", "J41", "J42", "J43", "J44", "J45", "J46",
@@ -349,7 +371,7 @@ ok("condition_groups.csv level is group or subgroup",
    all(grp$level %in% c("group", "subgroup")))
 ok("every built row has a CSV; planned rows may not",
    all(grp$available[grp$status == "built"]))
-ok("the five subgroups are level = subgroup",
+ok("the seven subgroups are level = subgroup",
    setequal(grp$condition[grp$level == "subgroup" & grp$available], SUBGROUPS))
 ok("gout and osteoporosis are in the musculoskeletal coarse group",
    all(c("gout", "osteoporosis") %in%
@@ -1226,9 +1248,10 @@ if (is.na(pkg_root)) {
     "mb_merge_conditions", "mb_merge_all",
     "mb_load_conditions", "mb_to_wide",
     "mb_count_conditions",
-    "mb_apply_exclusions"))
+    "mb_apply_exclusions",
+    "mb_exclusion_rules"))
 
-  ok("exactly the intended 16 functions are public",
+  ok("exactly the intended 17 functions are public",
      identical(declared, expected))
   if (!identical(declared, expected)) {
     cat("     unexpectedly public:", paste(setdiff(declared, expected), collapse = ", "), "\n")
@@ -1245,6 +1268,236 @@ if (is.na(pkg_root)) {
 }
 
 cat("\nDone.\n")
+
+
+
+# 29. ADHD code list (Sara 2026-10-07) ----
+
+cat("\n=== 29. ADHD code list ===\n")
+ok("adhd is in the default load",
+   "adhd" %in% codes$condition)
+adhd_rows <- codes[codes$condition == "adhd", , drop = FALSE]
+ok("adhd has F90 diagnosis and N06BA + C02AC02 medication",
+   all(c("F90", "N06BA", "C02AC02") %in% adhd_rows$code[!adhd_rows$exclude]) &&
+   all(c("N06BA07", "N06BA13", "N06BA14") %in%
+       adhd_rows$code[adhd_rows$exclude]))
+ok("adhd condition rule is 2 prescriptions in 365 days on every row",
+   all(adhd_rows$min_prescriptions == 2) &&
+   all(adhd_rows$window_days == 365))
+ok("condition_groups marks adhd as built and available",
+   {
+     g <- mb_condition_groups(CODES)
+     any(g$condition == "adhd" & g$status == "built" & g$available)
+   })
+
+
+# 30. Exclusion engine (schema CSV, Sara 2026-10-07) ----
+
+cat("\n=== 30. exclusion engine ===\n")
+erules <- mb_exclusion_rules()
+ok("mb_exclusion_rules() reads the CSV",
+   is.data.frame(erules) && "E01" %in% erules$rule_id &&
+   "H01" %in% erules$rule_id && "P01" %in% erules$rule_id)
+
+excl_long <- data.frame(
+  pnr = c("a", "a", "b", "c", "c", "d"),
+  condition = c("dyslipidemia", "ihd", "dyslipidemia",
+                "pulmonary", "cystic_fibrosis", "prostate"),
+  onset_date = as.Date(c("2010-01-01", "2012-01-01", "2011-01-01",
+                         "2015-01-01", "2010-01-01", "2014-01-01")),
+  icd_date = as.Date(c("2010-01-01", "2012-01-01", "2011-01-01",
+                       "2015-01-01", "2010-01-01", "2014-01-01")),
+  rx_date = as.Date(c(NA, NA, NA, NA, NA, NA)),
+  source = c("diagnosis", "diagnosis", "diagnosis",
+             "diagnosis", "diagnosis", "diagnosis"),
+  stringsAsFactors = FALSE
+)
+
+# Default status: E01 needs dispensings, so dyslipidemia must NOT be wiped.
+excl_msgs <- character(0)
+excl_out <- withCallingHandlers(
+  mb_apply_exclusions(excl_long, quiet = FALSE),
+  message = function(m) {
+    excl_msgs <<- c(excl_msgs, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+ok("default rules without dispensings keep dyslipidemia (E01 skipped)",
+   "dyslipidemia" %in% excl_out$condition[excl_out$pnr == "a"] &&
+   "dyslipidemia" %in% excl_out$condition[excl_out$pnr == "b"])
+ok("E01 skip message mentions dispensings",
+   any(grepl("E01.*dispensings", excl_msgs)))
+
+# H01: pulmonary dropped when cystic_fibrosis onset is on or before pulmonary.
+ok("H01 drops pulmonary when cystic_fibrosis is already present",
+   !"pulmonary" %in% excl_out$condition[excl_out$pnr == "c"] &&
+   "cystic_fibrosis" %in% excl_out$condition[excl_out$pnr == "c"])
+
+# P01: needs person$sex
+person <- data.frame(pnr = c("d", "e"), sex = c("female", "male"),
+                     stringsAsFactors = FALSE)
+excl_long2 <- rbind(
+  excl_long,
+  data.frame(pnr = "e", condition = "prostate",
+             onset_date = as.Date("2014-01-01"),
+             icd_date = as.Date("2014-01-01"),
+             rx_date = as.Date(NA), source = "diagnosis",
+             stringsAsFactors = FALSE)
+)
+excl_p <- mb_apply_exclusions(excl_long2, person = person, quiet = TRUE)
+ok("P01 drops prostate for women and keeps it for men",
+   !"prostate" %in% excl_p$condition[excl_p$pnr == "d"] &&
+   "prostate" %in% excl_p$condition[excl_p$pnr == "e"])
+
+# Regression 2026-10-08: DST BEF KOEN coding (1 = male, 2 = female) used to
+# match nobody, so P01 silently did nothing. It must work as integer,
+# numeric and character, and an unknown code must warn instead of passing.
+koen_long <- data.frame(pnr = c("k1", "k2"), condition = "prostate",
+                        onset_date = as.Date("2014-01-01"),
+                        stringsAsFactors = FALSE)
+for (koen in list(c(1L, 2L), c(1, 2), c("1", "2"))) {
+  koen_out <- mb_apply_exclusions(
+    koen_long, person = data.frame(pnr = c("k1", "k2"), sex = koen,
+                                   stringsAsFactors = FALSE),
+    codes = codes, quiet = TRUE)
+  ok(paste0("P01 with KOEN as ", class(koen), ": 2 drops prostate, 1 keeps it"),
+     !"k2" %in% koen_out$pnr && "k1" %in% koen_out$pnr)
+}
+
+sex_warn <- NULL
+sex_out <- withCallingHandlers(
+  mb_apply_exclusions(
+    koen_long, person = data.frame(pnr = c("k1", "k2"), sex = c("X", "2"),
+                                   stringsAsFactors = FALSE),
+    codes = codes, quiet = TRUE),
+  warning = function(w) {
+    sex_warn <<- conditionMessage(w)
+    invokeRestart("muffleWarning")
+  }
+)
+ok("unknown sex code warns, naming the column and the value",
+   !is.null(sex_warn) && grepl("'sex'", sex_warn, fixed = TRUE) &&
+   grepl("'X'", sex_warn, fixed = TRUE))
+ok("unknown sex code is not treated as female; KOEN 2 still dropped",
+   "k1" %in% sex_out$pnr && !"k2" %in% sex_out$pnr)
+
+na_warn <- FALSE
+na_msgs <- character(0)
+na_out <- withCallingHandlers(
+  mb_apply_exclusions(
+    koen_long, person = data.frame(pnr = c("k1", "k2"), sex = c(NA, 2),
+                                   stringsAsFactors = FALSE),
+    codes = codes, quiet = FALSE),
+  warning = function(w) { na_warn <<- TRUE; invokeRestart("muffleWarning") },
+  message = function(m) {
+    na_msgs <<- c(na_msgs, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+ok("NA sex: no warning, kept (not female), one count message",
+   !na_warn && "k1" %in% na_out$pnr && !"k2" %in% na_out$pnr &&
+   sum(grepl("1 person(s) with missing sex", na_msgs, fixed = TRUE)) == 1)
+
+# prior2016 H03: whole dyslipidemia dropped while IHD present at as_of.
+prior_out <- mb_apply_exclusions(
+  excl_long, status = "prior2016", as_of = as.Date("2015-01-01"),
+  quiet = TRUE
+)
+ok("prior2016 H03 drops whole dyslipidemia for person with IHD",
+   !"dyslipidemia" %in% prior_out$condition[prior_out$pnr == "a"] &&
+   "dyslipidemia" %in% prior_out$condition[prior_out$pnr == "b"])
+
+# as_of rule without as_of: skipped, no ever_ever fallback.
+h03_msgs <- character(0)
+h03_skip <- withCallingHandlers(
+  mb_apply_exclusions(excl_long, status = "prior2016", as_of = NULL,
+                      quiet = FALSE),
+  message = function(m) {
+    h03_msgs <<- c(h03_msgs, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+ok("as_of rule without as_of is skipped (no ever_ever fallback)",
+   "dyslipidemia" %in% h03_skip$condition[h03_skip$pnr == "a"] &&
+   any(grepl("H03.*as_of", h03_msgs)))
+
+# drop_rx with dispensings: statin after IHD does not wipe E78 diagnosis.
+dx_rx_long <- data.frame(
+  pnr = c("x", "x"),
+  condition = c("dyslipidemia", "ihd"),
+  onset_date = as.Date(c("2010-06-01", "2012-01-01")),
+  icd_date = as.Date(c("2010-01-01", "2012-01-01")),
+  rx_date = as.Date(c("2010-06-01", NA)),
+  source = c("both", "diagnosis"),
+  stringsAsFactors = FALSE
+)
+# Two pre-IHD C10 redemptions and two post-IHD; after E01 only pre-IHD remain,
+# which still meet 2/365, so medication route stays (onset may move).
+disp <- data.frame(
+  pnr = rep("x", 4),
+  atc = rep("C10AA01", 4),
+  eksd = as.Date(c("2010-01-01", "2010-02-01", "2013-01-01", "2013-02-01")),
+  stringsAsFactors = FALSE
+)
+# Person with only post-IHD statins + E78 diagnosis: medication route drops,
+# diagnosis kept.
+dx_only_rx_after <- data.frame(
+  pnr = c("y", "y"),
+  condition = c("dyslipidemia", "ihd"),
+  onset_date = as.Date(c("2013-02-01", "2012-01-01")),
+  icd_date = as.Date(c("2011-01-01", "2012-01-01")),
+  rx_date = as.Date(c("2013-02-01", NA)),
+  source = c("both", "diagnosis"),
+  stringsAsFactors = FALSE
+)
+disp_y <- data.frame(
+  pnr = rep("y", 2),
+  atc = rep("C10AA01", 2),
+  eksd = as.Date(c("2013-01-01", "2013-02-01")),
+  stringsAsFactors = FALSE
+)
+both_long <- rbind(dx_rx_long, dx_only_rx_after)
+both_disp <- rbind(disp, disp_y)
+rx_out <- mb_apply_exclusions(
+  both_long, dispensings = both_disp, codes = codes, quiet = TRUE
+)
+y_row <- rx_out[rx_out$pnr == "y" & rx_out$condition == "dyslipidemia", ]
+ok("E01 with dispensings keeps diagnosis-only dyslipidemia after IHD",
+   nrow(y_row) == 1 && is.na(y_row$rx_date) &&
+   identical(as.character(y_row$source), "diagnosis") &&
+   identical(as.Date(y_row$onset_date), as.Date("2011-01-01")))
+x_row <- rx_out[rx_out$pnr == "x" & rx_out$condition == "dyslipidemia", ]
+ok("E01 with dispensings keeps pre-IHD statin route",
+   nrow(x_row) == 1 && !is.na(x_row$rx_date))
+
+# Regression 2026-10-08: the drop_rx message counted a removed row twice
+# (once in n_changed, once in drop_keys). One person, one removed row ->
+# the message must say 1.
+cnt_long <- data.frame(
+  pnr = c("z", "z"), condition = c("dyslipidemia", "ihd"),
+  onset_date = as.Date(c("2010-06-01", "2010-01-01")),
+  icd_date = as.Date(c(NA, "2010-01-01")),
+  rx_date = as.Date(c("2010-06-01", NA)),
+  source = c("medication", "diagnosis"),
+  stringsAsFactors = FALSE
+)
+cnt_disp <- data.frame(pnr = "z", atc = "C10AA01",
+                       eksd = as.Date(c("2010-03-01", "2010-06-01")),
+                       stringsAsFactors = FALSE)
+cnt_msgs <- character(0)
+cnt_out <- withCallingHandlers(
+  mb_apply_exclusions(cnt_long, dispensings = cnt_disp, codes = codes),
+  message = function(m) {
+    cnt_msgs <<- c(cnt_msgs, conditionMessage(m))
+    invokeRestart("muffleMessage")
+  }
+)
+ok("E01 removes rx-only dyslipidemia after IHD",
+   !"dyslipidemia" %in% cnt_out$condition)
+ok("drop_rx message counts a removed row once",
+   any(grepl("E01: updated medication route for 1 person-row(s)",
+             cnt_msgs, fixed = TRUE)) &&
+   any(grepl("(1 removed)", cnt_msgs, fixed = TRUE)))
 
 
 # 24. Regressions found in the 2026-09-05 review ----
