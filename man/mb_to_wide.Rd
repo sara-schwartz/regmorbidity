@@ -17,7 +17,8 @@ accepted as an alias for the same column when present under either name.}
 }
 \value{
 A wide data frame: one row per person, one column per condition.
-\code{NA} means the person never met that condition's criteria.
+\code{NA} means the person never met that condition's criteria. Always a
+plain data frame, also when \code{long} is a data.table.
 }
 \description{
 Turn the long result into one column per condition

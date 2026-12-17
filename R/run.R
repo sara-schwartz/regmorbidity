@@ -35,11 +35,17 @@
 #' @param resume Skip conditions whose `.rds` already exists.
 #' @param verbose Print progress.
 #' @param unit Word for the progress line, e.g. "dispensings" or "diagnoses".
+#' @param source `"medication"` or `"diagnosis"`: which half this run writes.
+#'   Used to refuse an `outdir` that already holds the other half's files;
+#'   see [mb_check_outdir_source()]. `NULL` skips that check.
 #' @return A list with `results` (named, `NULL` entries where written to disk)
 #'   and `summary` (one row per condition).
 #' @keywords internal
 mb_run_conditions <- function(conditions, worker, outdir = NULL, resume = TRUE,
-                              verbose = TRUE, unit = "records") {
+                              verbose = TRUE, unit = "records",
+                              source = NULL) {
+
+  mb_check_outdir_source(outdir, conditions, source)
 
   summaries <- vector("list", length(conditions))
   results   <- vector("list", length(conditions))
@@ -114,6 +120,57 @@ mb_run_conditions <- function(conditions, worker, outdir = NULL, resume = TRUE,
   rownames(summary) <- NULL
 
   list(results = results, summary = summary)
+}
+
+
+#' Refuse an outdir that already holds the other half's results
+#'
+#' The diagnosis and medication halves use the same condition keys, so both
+#' write `<condition>.rds`. Pointed at one folder, the second extractor would
+#' either skip every shared condition (resume, which looks exactly like a
+#' normal resume) and keep the first half's rows as its own, or overwrite
+#' them. Either way one half is silently lost.
+#'
+#' Checked once, before anything runs, so a mistake costs nothing. The
+#' `source` column of each existing file says which half wrote it. An empty
+#' file has no rows to read that from and is let through; a folder of the
+#' wrong half almost always contains a non-empty file, which is enough to
+#' stop the run. Each file is read once and discarded, which on DST takes
+#' seconds against an extract that takes hours.
+#'
+#' Sequential and batch medication output both say "medication", so they may
+#' share a folder, as the tests show they can.
+#' @keywords internal
+mb_check_outdir_source <- function(outdir, conditions, source) {
+  if (is.null(outdir) || is.null(source) || !dir.exists(outdir)) {
+    return(invisible(NULL))
+  }
+
+  files <- file.path(outdir, paste0(conditions, ".rds"))
+  files <- files[file.exists(files)]
+
+  for (f in files) {
+    existing <- readRDS(f)
+    found <- if (is.data.frame(existing) && "source" %in% names(existing)) {
+      unique(existing$source)
+    } else {
+      character(0)
+    }
+    found <- found[!is.na(found)]
+    wrong <- setdiff(found, source)
+    if (length(wrong)) {
+      stop("outdir '", outdir, "' already holds ", wrong[1], " results (",
+           basename(f), " has source = \"", wrong[1], "\"), but this run ",
+           "writes ", source, " results.\n",
+           "The diagnosis and medication extractors write files with the ",
+           "same names, so this run would skip or overwrite them, and the ",
+           "merge would treat one half as the other.\n",
+           "Fix: give each half its own outdir, e.g. outdir = \"data/dx\" ",
+           "for diagnoses and outdir = \"data/rx\" for medication.",
+           call. = FALSE)
+    }
+  }
+  invisible(NULL)
 }
 
 

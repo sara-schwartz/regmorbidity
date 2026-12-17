@@ -8,8 +8,8 @@ musculoskeletal,Musculoskeletal disease,coarse,connective_tissue,group,,,built,"
 musculoskeletal,Musculoskeletal disease,coarse,rheumatoid_arthritis,subgroup,connective_tissue,FALSE,built,"Subgroup of connective_tissue that does not replace it: connective_tissue stays loaded and only M05 and M06 move out, through overlap = rheumatoid_arthritis on those two rows (Sara 2026-10-06)"
 musculoskeletal,Musculoskeletal disease,coarse,spondyloarthritis,group,,,built,"M45 counted here only, never in back_disease"
 musculoskeletal,Musculoskeletal disease,coarse,osteoarthritis,group,,,built,M15-M17 (Koster-Rasmussen 2025)
-musculoskeletal,Musculoskeletal disease,coarse,back_disease,group,,,built,M47 M50 M51 M53 M54; not M45
-musculoskeletal,Musculoskeletal disease,coarse,gout,group,,,built,Chapter M (M10). Joins the musculoskeletal coarse group (Sara 2026-10-06); still its own default key
+musculoskeletal,Musculoskeletal disease,coarse,back_disease,group,,,built,M47 M50 M51; not M45 (in spondyloarthritis). M53 and M54 left out as symptom codes (Sara 2026-10-18)
+musculoskeletal,Musculoskeletal disease,coarse,gout,group,,,built,"Chapter M (M10). Joins the musculoskeletal coarse group (Sara 2026-10-06); still its own default key. Its category column stays Endocrine, as in Prior Web Table 1"
 musculoskeletal,Musculoskeletal disease,coarse,osteoporosis,group,,,built,Chapter M (M80-M82). Joins the musculoskeletal coarse group (Sara 2026-10-06); still its own default key
 gut,Gut (gastrointestinal) disease,coarse,ulcer,group,,,built,
 gut,Gut (gastrointestinal) disease,coarse,ibd,group,,,built,
@@ -31,12 +31,12 @@ cancer,Cancer,key,cancer,group,,,built,D45 and D46 stay inside cancer.csv as mye
 diabetes,Diabetes,key,diabetes,group,,,built,Group-level key (one diabetes key as in Prior). Replaced by diabetes_type1 / diabetes_type2 when those subgroups are loaded
 diabetes,Diabetes,key,diabetes_type1,subgroup,diabetes,TRUE,built,"Subgroup of diabetes (opt-in). Loading it drops the diabetes key; count diabetes OR its subgroups, never both. E12-E14 stay on diabetes only. One type per person is not in the CSV (osdc or RUKS hierarchy, in analysis)"
 diabetes,Diabetes,key,diabetes_type2,subgroup,diabetes,TRUE,built,"Subgroup of diabetes (opt-in). Loading it drops the diabetes key; count diabetes OR its subgroups, never both. E12-E14 stay on diabetes only. One type per person is not in the CSV (osdc or RUKS hierarchy, in analysis)"
-pulmonary,Chronic pulmonary disease,key,pulmonary,group,,,built,Group-level key (one pulmonary key as in Prior). Replaced by asthma / copd when those subgroups are loaded
-pulmonary,Chronic pulmonary disease,key,asthma,subgroup,pulmonary,TRUE,built,Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key; shared R03 drugs are in neither subgroup. Children under 6 and cystic fibrosis rules are not in the CSV
-pulmonary,Chronic pulmonary disease,key,copd,subgroup,pulmonary,TRUE,built,Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key; shared R03 drugs are in neither subgroup. COPD from age 30 and the cystic fibrosis rule are not in the CSV
+pulmonary,Chronic pulmonary disease,key,pulmonary,group,,,built,"Group-level key (one pulmonary key as in Prior): ATC R03 only (Sara 2026-10-18). Replaced by asthma / copd when those subgroups are loaded; the subgroups are R03 AND a diagnosis (J45-J46, J40-J44), so their people are all inside this group (Sara 2026-11-21)"
+pulmonary,Chronic pulmonary disease,key,asthma,subgroup,pulmonary,TRUE,built,"Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key. R03 AND an asthma diagnosis J45-J46, as Prior's ru_astma (Sara 2026-11-21). Under-6 rule P12 and cystic fibrosis rule H01 act in the exclusion stage"
+pulmonary,Chronic pulmonary disease,key,copd,subgroup,pulmonary,TRUE,built,"Subgroup of pulmonary (opt-in). Loading it drops the pulmonary key. R03 AND a COPD diagnosis J40-J44, as Prior's ru_kol (Sara 2026-11-21). Under-30 rules P06/P07 and cystic fibrosis rule H01 act in the exclusion stage"
 thyroid,Thyroid disorder,key,thyroid,group,,,built,Group-level key (one thyroid key as in Prior). Replaced by hypothyroidism / hyperthyroidism when those subgroups are loaded
-thyroid,Thyroid disorder,key,hypothyroidism,subgroup,thyroid,TRUE,built,"Subgroup of thyroid (opt-in; Sara 2026-10-07). Loading it drops the thyroid key; count thyroid OR its subgroups, never both. E01, E04, E06*, E07, H03B, H03C stay on thyroid only"
-thyroid,Thyroid disorder,key,hyperthyroidism,subgroup,thyroid,TRUE,built,"Subgroup of thyroid (opt-in; Sara 2026-10-07). Loading it drops the thyroid key; count thyroid OR its subgroups, never both. E00-E04, E06*, E07, H03A, H03C stay on thyroid only"
+thyroid,Thyroid disorder,key,hypothyroidism,subgroup,thyroid,TRUE,built,"Subgroup of thyroid (opt-in; Sara 2026-10-07). Loading it drops the thyroid key; count thyroid OR its subgroups, never both. E01, E04, E061-E065, E069, E07, H03B, H03C stay on thyroid only"
+thyroid,Thyroid disorder,key,hyperthyroidism,subgroup,thyroid,TRUE,built,"Subgroup of thyroid (opt-in; Sara 2026-10-07). Loading it drops the thyroid key; count thyroid OR its subgroups, never both. E00-E04, E061-E065, E069, E07, H03A, H03C stay on thyroid only"
 hypertension,Hypertension,key,hypertension,group,,,built,Risk factor; kept outside heart
 dyslipidemia,Dyslipidaemia,key,dyslipidemia,group,,,built,
 pad,Peripheral artery disease,key,pad,group,,,built,Vascular; kept outside heart
@@ -55,7 +55,9 @@ psoriasis,Psoriasis,key,psoriasis,group,,,built,
 sleep_apnoea,Sleep apnoea,key,sleep_apnoea,group,,,built,
 cystic_fibrosis,Cystic fibrosis,key,cystic_fibrosis,group,,,built,
 addisons,Addison's disease,key,addisons,group,,,built,
-mood_anxiety,"Mood, stress-related or anxiety disorder",key,mood_anxiety,group,,,built,
+mood_anxiety,"Mood, stress-related or anxiety disorder",key,mood_anxiety,group,,,built,Group-level key. Default keeps depression (F32-F33) and anxiety (F40-F41) inside mood_anxiety; with those subgroups loaded only their codes move out
+mood_anxiety,"Mood, stress-related or anxiety disorder",key,depression,subgroup,mood_anxiety,FALSE,built,"Subgroup of mood_anxiety that does not replace it: mood_anxiety stays loaded and only F32-F33 move out, through overlap = depression in mood_anxiety.csv. Prior's subcategory, requested by Anders Prior (2026-09-16; Sara 2026-12-17)"
+mood_anxiety,"Mood, stress-related or anxiety disorder",key,anxiety,subgroup,mood_anxiety,FALSE,built,"Subgroup of mood_anxiety that does not replace it: mood_anxiety stays loaded and only F40-F41 move out, through overlap = anxiety in mood_anxiety.csv. Prior's subcategory, requested by Anders Prior (2026-09-16; Sara 2026-12-17)"
 alcohol,Alcohol problem,key,alcohol,group,,,built,
 substance_abuse,Substance abuse,key,substance_abuse,group,,,built,
 anorexia_bulimia,Anorexia/bulimia,key,anorexia_bulimia,group,,,built,
@@ -63,5 +65,5 @@ bipolar,Bipolar affective disorder,key,bipolar,group,,,built,
 schizophrenia,Schizophrenia or schizoaffective disorder,key,schizophrenia,group,,,built,
 dementia,Dementia,key,dementia,group,,,built,
 intellectual_disability,Intellectual disability,key,intellectual_disability,group,,,built,
-autism,Autism,key,autism,group,,,built,
-adhd,ADHD (hyperkinetic disorder),key,adhd,group,,,built,Built 2026-10-07 (Sara): F90 + N06BA (2/365) + guanfacine C02AC02; N06BA07/13/14 excluded (N09). Indication codes not used.
+autism,Autism,key,autism,group,,,built,F84.0 F84.1 F84.5 (Prigge) plus F84.8 F84.9 (Danish register practice; Sara 2026-10-18)
+adhd,ADHD (hyperkinetic disorder),key,adhd,group,,,built,Built 2026-10-07 (Sara): F90 + N06BA (2/365) + guanfacine C02AC02; N06BA07/13/14 excluded (narcolepsy and sleep-apnoea wakefulness agents). Indication codes not used.

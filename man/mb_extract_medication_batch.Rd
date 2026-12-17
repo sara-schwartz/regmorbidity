@@ -23,30 +23,40 @@ mb_extract_medication_batch(
 \arguments{
 \item{lmdb}{The dispensing register. A lazy table (dbplyr \code{tbl_lazy},
 e.g. from \code{DBI::dbConnect()} + \code{dplyr::tbl()}) or a plain data frame.
-Needs a person id, a full ATC code and a date column.}
+Needs a person id, a full ATC code and a date column. Not an Arrow
+dataset: use \code{\link[=mb_extract_medication]{mb_extract_medication()}} for those.}
 
 \item{conditions}{Conditions to extract. \code{NULL} = every ATC condition in
-\code{codes}.}
+\code{codes}. This only picks conditions out of \code{codes}; it does not change
+their definitions, which were settled (overlaps included) when \code{codes}
+was made. See \code{conditions} in \code{\link[=mb_extract_medication]{mb_extract_medication()}}.}
 
 \item{codes}{A code list; see \code{\link[=mb_codelist]{mb_codelist()}}.}
 
 \item{outdir}{Directory for one \code{.rds} per condition. \code{NULL} = return
-the results as a named list instead of writing anything.}
+the results as a named list instead of writing anything. Use a separate
+\code{outdir} for the diagnosis half: both halves name their files
+\verb{<condition>.rds}. A run stops with an error if \code{outdir} already holds
+diagnosis results. Output of \code{\link[=mb_extract_medication]{mb_extract_medication()}} may share the
+folder.}
 
 \item{resume}{Skip a whole rule-batch when every one of its conditions'
 \code{.rds} already exists. Coarser than \code{\link[=mb_extract_medication]{mb_extract_medication()}}'s
-per-condition resume - see \verb{@details}.}
+per-condition resume - see Details.}
 
 \item{id_col, code_col, date_col}{Column names. \code{code_col} must hold the
-\emph{full} ATC code, not a truncated level.}
+\emph{full} ATC code, not a truncated level, in upper case and without
+spaces, as LMDB stores it. \code{date_col} should be a \code{Date}; see
+\code{\link[=mb_extract_medication]{mb_extract_medication()}} for date-time columns.}
 
-\item{from}{Inclusive lower date bound on \code{date_col} (\strong{required} \code{Date};
-error if \code{NULL}). Applied early, upstream of every branch and the
+\item{from}{Inclusive lower date bound on \code{date_col}. \strong{Required}: a
+\code{Date} such as \code{as.Date("1997-01-01")}, or a \code{"YYYY-MM-DD"} string; a
+bare year is refused. Applied early, upstream of every branch and the
 window-function pass. For LMDB pass \code{from = as.Date("1997-01-01")} -
-see \code{\link[=mb_extract_medication]{mb_extract_medication()}} and DECISIONS.md.}
+see \code{\link[=mb_extract_medication]{mb_extract_medication()}}.}
 
-\item{to}{Inclusive upper date bound (\code{Date} or \code{NULL}). \code{NULL} (default)
-= no upper bound.}
+\item{to}{Inclusive upper date bound, in the same forms as \code{from}, or
+\code{NULL} (default) for no upper bound.}
 
 \item{dedupe_same_day}{Count several same-day dispensings as one. See
 \code{\link[=mb_flag_users]{mb_flag_users()}}.}
@@ -61,20 +71,29 @@ With \code{outdir}: a summary data frame, invisibly. Without: a named
 list of per-condition data frames, with the summary attached as an
 attribute. Output columns match \code{\link[=mb_extract_medication]{mb_extract_medication()}}'s exactly,
 so \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}/\code{\link[=mb_merge_all]{mb_merge_all()}}/\code{\link[=mb_load_conditions]{mb_load_conditions()}}
-work unchanged on either function's output.
+work unchanged on either function's output. The summary counts
+(\code{n_rows}, \code{n_persons_any}, \code{n_persons}) are defined as in
+\code{\link[=mb_extract_medication]{mb_extract_medication()}}, so the two summaries can be compared.
 }
 \description{
 \code{\link[=mb_extract_medication]{mb_extract_medication()}} runs one condition at a time. This runs every
 condition sharing the same \code{min_prescriptions}/\code{window_days} rule in ONE
 query instead - a UNION of independently-filtered branches, one shared
-window-function pass - so 15 conditions become 2 queries, not 15, and no
-raw dispensing row is ever collected into R. Confirmed correct against
-\code{\link[=mb_flag_users]{mb_flag_users()}} for all 15 real conditions on the real DST register,
-2026-09-26 (TODO.txt section 5).
+window-function pass - so all the bundled conditions take two queries
+rather than one each, and no raw dispensing row is ever collected into R.
 }
 \details{
-An opt-in alternative to \code{\link[=mb_extract_medication]{mb_extract_medication()}}, not a replacement -
-see \verb{@details} for what it does not (yet) do.
+\strong{What has been checked on DST.} The batched design was checked on DST on
+2026-09-26 with a prototype script, on the first 3000 matching people per
+condition, against Jie Zhang's \code{flag_users()} (as defined in her
+\code{streamlineMM.R}), under the 15 ATC code lists of that date. This
+function itself has not yet run on DST, and the code lists have changed
+since, so the current lists have not been re-run there.
+
+This is the recommended medication extractor. \code{\link[=mb_extract_medication]{mb_extract_medication()}}
+is the backup, for raw events (\code{keep_events = TRUE}), per-condition
+resume, or an Arrow dataset; see Details for what this function leaves
+out.
 
 Not implemented in this function, on purpose:
 \itemize{

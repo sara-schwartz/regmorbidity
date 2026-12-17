@@ -16,13 +16,15 @@ mb_validate_codelist(codes, quiet = FALSE)
 }
 \description{
 Deliberately narrow: it looks for errors that produce a plausible but wrong
-result rather than a crash. A condition whose own rows disagree about the
-rule, a condition made only of exclusions, duplicated codes, a code another
-code already covers. Every one of those yields a number that looks fine.
+result rather than a crash. A row with no condition key, an ICD-10 range or
+wildcard, a condition whose own ATC rows disagree about the rule, a
+condition made only of exclusions, duplicated codes, a code another code
+already covers. Every one of those yields a number that looks fine.
 }
 \details{
-It does NOT check that the codes are clinically right. Use \code{mb_check_codes()}
-against the register for whether a code matches anything at all, and a human
-for whether it should.
+It does NOT check that the codes are clinically right, or that they exist.
+A well-shaped code that is not in the classification (E10X) passes. Use
+\code{mb_check_codes()} against the register (\code{vocab = "ICD10"} for LPR) for
+whether a code matches anything at all, and a human for whether it should.
 }
 \keyword{internal}

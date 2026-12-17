@@ -16,20 +16,37 @@ mb_apply_exclusions(
   id_col = "pnr",
   atc_col = "atc",
   date_col = "eksd",
-  quiet = FALSE
+  from = NULL,
+  to = NULL,
+  dedupe_same_day = TRUE,
+  quiet = FALSE,
+  diagnoses = NULL,
+  dx_code_col = "C_DIAG",
+  dx_date_col = "D_INDDTO"
 )
 }
 \arguments{
 \item{long_or_wide}{Long result (\code{condition} + \code{onset_date} columns; ideally
-also \code{icd_date}, \code{rx_date}, \code{source} from \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}) or a
-wide result (one date column per condition).}
+also \code{icd_date}, \code{rx_date}, \code{source} and \code{n_rx} from \code{\link[=mb_merge_all]{mb_merge_all()}} or
+\code{\link[=mb_merge_conditions]{mb_merge_conditions()}}) or a
+wide result from \code{\link[=mb_to_wide]{mb_to_wide()}}. In a wide table only the \code{Date} columns
+are read as conditions; every other column (sex, age, a cohort id) is
+passed through untouched. The derived \code{n_conditions} and \code{multimorbid}
+columns are dropped, because they would be stale: recount with
+\code{\link[=mb_count_conditions]{mb_count_conditions()}}. A data.table is accepted and returned as one.
+Every row needs a person id: rows with a missing id are an error.}
 
 \item{dispensings}{Optional dispensing-level data frame for \code{drop_rx_codes}
-(columns \code{pnr} / \code{id_col}, an ATC column, a date column). If omitted,
-every \code{drop_rx_codes} rule is skipped with a message.}
+(columns \code{pnr} / \code{id_col}, an ATC column, a date column). Collect every
+code of each target condition, for the same window (\code{from} and \code{to}) as
+your extraction. If omitted, every \code{drop_rx_codes} rule and P12 are
+skipped with a message.}
 
-\item{person}{Optional person table with \code{id_col} and at least \code{sex} (for
-P01 / P03). May also carry \code{birthdate} or \code{age_at_dispensing} for P03.
+\item{person}{Optional person table with \code{id_col} and \code{sex} (for P01, P03
+and P05), and \code{birthdate} (for the age rules P03, P06, P07 and P10-P12,
+which take the age at each dispensing or diagnosis).
+An \code{age_at_dispensing} column is not used: it holds one age per person,
+not one per dispensing, and gives a warning.
 Recognised \code{sex} codes (case and surrounding spaces ignored):
 female = \code{2} (DST BEF \code{KOEN}, integer, numeric or \code{"2"}), \code{"F"},
 \code{"female"}, \code{"K"}, \code{"kvinde"}, \code{"W"}, \code{"woman"}; male = \code{1} (BEF
@@ -41,27 +58,70 @@ never as female; the number of such persons is reported in the
 messages unless \code{quiet = TRUE}.}
 
 \item{excluder_onsets}{Optional data frame with columns \code{id_col},
-\code{code_or_condition}, \code{onset_date}. Use for ICD-only excluders that are not
-already condition keys in \code{long} (E02 stroke/TIA codes, H01 \code{E84} when
-\code{cystic_fibrosis} is not in \code{long}).}
+\code{code_or_condition}, \code{onset_date}: the first date of each excluder code
+(or condition key) per person. Needed for ICD-only excluders that are
+not condition keys in \code{long}: E02 (ischaemic stroke / TIA codes), E03
+(I70; I73.1, I73.8, I73.9; I74.3-I74.5), H01 (E84) when
+\code{cystic_fibrosis} is not in \code{long},
+and the option rules E18 (haematological cancer, C81-C96) and H06
+(myelodysplastic syndrome, D46).
+ICD codes may be written as in LPR (\code{DI634}) or without the D and with
+or without a dot (\code{I634}, \code{I63.4}).}
 
-\item{rules}{Rule table. Default \code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}}.}
+\item{rules}{Rule table. Default \code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}}. A table you pass
+is checked the same way.}
 
 \item{status}{Character vector of rule statuses to apply. Default
-\code{"default"}. Use \code{"prior2016"} for Prior replication. \code{"dormant"} is off
-unless named here.}
+\code{"default"}. \code{"prior2016"} adds H03 only (see above). \code{"dormant"} and
+\code{"option"} rules are off unless named here. \code{"rejected"} cannot be
+named.}
 
-\item{as_of}{Optional index date. Required for rules whose \code{timing} is
+\item{as_of}{Optional index date: a \code{Date}, a date-time (taken in its own
+time zone) or a \code{"YYYY-MM-DD"} string. A number such as \code{2015} is an
+error, as for \code{from} and \code{to}. Required for rules whose \code{timing} is
 \code{"as_of"}; those rules are skipped if this is \code{NULL}.}
 
 \item{codes}{Code list used to re-apply min_prescriptions / window_days and
-to filter target ATC codes for \code{drop_rx_codes}. Default \code{\link[=mb_codelist]{mb_codelist()}}.}
+to filter target ATC codes for \code{drop_rx_codes}: anything \code{\link[=mb_codelist]{mb_codelist()}}
+accepts (a data frame, a folder of CSVs or one CSV). A folder is read
+with every key in it, subgroups included. Default \code{\link[=mb_codelist]{mb_codelist()}}.
+Pass the code list you extracted with. The default has no subgroup
+rows, so when you extracted subgroups (P03 on \code{diabetes_type2}) pass
+\code{codes}: a drug-rule target that has medication routes in \code{long} but no
+ATC rows in \code{codes} is skipped with a warning.}
 
 \item{id_col}{Person id column name.}
 
 \item{atc_col, date_col}{Column names in \code{dispensings}.}
 
-\item{quiet}{Suppress informational messages about skipped rules.}
+\item{from, to}{The date window of your extraction (inclusive), as a \code{Date}
+or \code{"YYYY-MM-DD"} string, or \code{NULL} for no bound. Dispensings outside it
+are left out before any route is recomputed. Pass the same values you
+extracted with; with \code{n_rx} in \code{long}, dispensings outside the
+extraction's window make the counts differ, and those persons are left
+unchanged with a warning.}
+
+\item{dedupe_same_day}{Count several same-day dispensings as one when the
+medication route is recomputed. Use the value you extracted with
+(default \code{TRUE}, as in the extractors). A different value is caught by
+the \code{n_rx} check when \code{long} has \code{n_rx} and the person has same-day
+dispensings; without \code{n_rx} it is not reliably caught.}
+
+\item{quiet}{Suppress informational messages about skipped rules. Warnings
+(unknown sex codes, unknown condition keys in the rules, dispensings or
+diagnoses that do not match the extraction) are never suppressed.}
+
+\item{diagnoses}{Optional diagnosis-level data frame for the
+\code{drop_dx_codes} age rules (P06, P10, P11) and for P12: one row per LPR
+diagnosis, with the person id (\code{id_col}), the code (\code{dx_code_col}) and
+the date (\code{dx_date_col}). Collect every code of each target condition,
+with the same \code{from}, \code{to} and diagnosis types (\code{diag_types}) as your
+diagnosis extraction, and pass the same \code{dedupe_same_day}. Codes may be
+in LPR form (\code{DJ441}) or WHO form. If omitted, every \code{drop_dx_codes}
+rule and P12 are skipped with a message. Added 2026-10-18.}
+
+\item{dx_code_col, dx_date_col}{Column names in \code{diagnoses}. The defaults
+are those of \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}} (\code{C_DIAG}, \code{D_INDDTO}).}
 }
 \value{
 The same shape as \code{long_or_wide}. Long: excluded person-condition
@@ -71,43 +131,128 @@ excluded cells are set to \code{NA}.
 \description{
 Runs after extraction and merge. Reads rules from
 \code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}} (the bundled \code{exclusion_rules.csv}) and applies those
-whose \code{status} you ask for. Default is \code{status = "default"}. Pass
-\code{status = "prior2016"} to reproduce Prior's whole-condition lipid drop (H03)
-instead of the medication-only defaults. \code{dormant} rules are never applied
-unless you name that status explicitly.
+whose \code{status} you ask for. Default is \code{status = "default"}.
 }
 \details{
-\strong{Timing comes from each rule row} (\code{onset_order} or \code{as_of}). There is no
-package-wide \code{ever_ever} default. An \code{as_of} rule with no \code{as_of} date is
-skipped with a message (it does not fall back to ever-ever).
+\strong{Timing comes from each rule row} (\code{onset_order} or \code{as_of}). A rule
+never falls back to "at any time": a condition that started before its
+excluder is never removed because of it. An \code{as_of} rule with no \code{as_of} date is skipped with
+a message.
 
 \strong{Actions}
 \describe{
 \item{\code{drop_condition}}{Remove the target person-row (both routes) when
 the excluder is present under the rule's timing. Used for hierarchy
-(H01, H03) and for person rule P01 (prostate in women).}
-\item{\code{drop_rx_codes}}{Ignore matching ATC dispensings on or after the
-excluder onset, re-apply the target's min_prescriptions / window_days,
-keep the diagnosis route, recompute onset. \strong{Requires} \code{dispensings}
-and route columns (\code{icd_date}, \code{rx_date}) on \code{long}. Without them the
-rule is skipped with a message; the whole condition is never wiped.}
-\item{\code{keep_rx_codes}}{P02 would lift the C02CA exclude for women. The
-hypertension CSV already has C02CA as \code{exclude=TRUE} for everyone, so
-P02 is a no-op with a message.}
+rules (H01, H03-H06), for the sex rules P01 (prostate in women)
+and P05 (endometriosis in men), and for P12: asthma is removed when
+every asthma diagnosis and every R03 dispensing counted for asthma is
+dated before the 6th birthday (RUKS 2024). A child with any such
+record on or after it keeps asthma with the onset as extracted, which
+can be before 6. P12 \strong{requires} \code{diagnoses}, \code{dispensings},
+\code{person} with \code{birthdate}, and the route columns; the supplied
+records must reproduce the extraction, as for the route rules below.}
+\item{\code{drop_rx_codes}}{Ignore some of the target's dispensings, re-apply
+the target's min_prescriptions / window_days to what is left, keep the
+diagnosis route, and recompute onset (under the condition's \code{logic}:
+for an AND condition both routes stay required, so losing the
+medication route removes the row). An excluder rule ignores the
+rule's ATC codes dispensed on or after the excluder's onset. A person
+rule ignores them for the persons it names: P03 ignores metformin
+(A10BA02) dispensed to a woman before her 40th birthday, judged at
+each dispensing from \code{birthdate}; P07 ignores copd dispensings before
+the 30th birthday. \strong{Requires}
+\code{dispensings} and the route columns \code{icd_date} and \code{rx_date} on
+\code{long}. Without them the rule is skipped with a message; the whole
+condition is never wiped.}
+\item{\code{drop_dx_codes}}{The same for the diagnosis route: ignore the
+target's diagnoses dated before an age, take the first diagnosis
+that is left as the new \code{icd_date}, and recompute onset under the
+condition's \code{logic}. Only age rules use it: P06 (copd before 30), P10
+(dementia before 60) and P11 (osteoporosis before 50). \strong{Requires} \code{diagnoses} (the LPR rows, see below),
+\code{person} with \code{birthdate}, and the route columns. A person whose first
+diagnosis was at or after the age is never touched. The same check as
+for dispensings applies: the supplied diagnoses must give back the
+\code{icd_date} in \code{long} and, when \code{long} has \code{n_icd}, their number;
+otherwise the person is left unchanged with a warning.}
+\item{\code{keep_rx_codes}}{Not implemented. The only such rule (P02) has
+status \code{rejected}.}
 }
 
-\strong{Evaluation order}: person (P), then ambiguous drug (E), then hierarchy
-(H). Excluders are taken as already derived; they are not reduced by other
-rules first.
+\strong{Drug rules on one target add up.} All selected \code{drop_rx_codes} rules on
+the same target (for example E10 and E13 on hypertension) are applied
+together: a dispensing is ignored if any of them ignores it, and the
+medication route is recomputed once from what is left. The result does not
+depend on the order of the rules.
 
-\strong{Statuses} in the bundled table: \code{default} (P01-P03, E01-E03, E10-E15,
-H01), \code{prior2016} (H03), \code{sensitivity} (E16), \code{option} (P04, not
-implemented; skipped with a message) and \code{dormant} (H02).
+\strong{A drug rule only moves the medication onset later, or removes it.} If
+none of the ignored dispensings is on or before the person's current
+\code{rx_date}, the route is left exactly as it is (so a statin route that
+started before IHD is never touched by E01). A route that did not exist is
+never created. Under OR logic the onset never moves earlier either; under
+AND it is the later of the two routes, as in \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}.
 
-A rule whose input is missing (no \code{dispensings}, no \code{person}, no
-\code{excluder_onsets} for an ICD-only excluder, no \code{as_of} for an \code{as_of}
-rule) is skipped with a message. A missing input never drops a whole
-condition.
+\strong{The dispensings must match the extraction.} Before changing a
+person's route, the function checks that the \code{dispensings} you supplied
+reproduce what the extraction saw. Two checks:
+\itemize{
+\item recomputed from all of them, the route must give back the \code{rx_date} in
+\code{long};
+\item when \code{long} has the \code{n_rx} column from \code{\link[=mb_merge_all]{mb_merge_all()}}, their number
+(per person-day when \code{dedupe_same_day = TRUE}) must equal \code{n_rx}.
+}
+
+A person who fails either check is left unchanged, and a warning says how
+many there are. The first check sees only dispensings up to \code{rx_date}. The
+second is the one that catches dispensings missing or extra AFTER it
+(another \code{to}, fewer codes, another \code{dedupe_same_day}), which would
+otherwise give a wrong route, or remove a condition, with no warning.
+Without \code{n_rx} (a hand-built \code{long}) only the first check runs, and you
+must make sure yourself that \code{dispensings} holds all of the target's codes
+for exactly the extraction's \code{from}-\code{to} window and that \code{dedupe_same_day}
+is the value you extracted with. Pass the extraction's \code{from} and \code{to}:
+dispensings outside them are then left out, so a recomputed onset cannot
+fall outside the window (a windowed prevalence extract would otherwise
+keep a person on the strength of dispensings after \code{to}).
+
+\code{n_rx}, \code{n_icd} and \code{n_records} in the returned rows are not recomputed:
+they still count every matching record, including the ones a rule
+ignored.
+
+\strong{Evaluation order}: person rules that drop a whole condition (P01, P05),
+then P12 (which reads the records as extracted), then all
+medication-route rules (E rules, P03, P07), then the diagnosis-route age
+rules (P06, P10, P11), then hierarchy (H) rules.
+The two route stages work on different columns (\code{rx_date}, \code{icd_date}),
+so their order does not change the result.
+Excluders are always taken from the input as it came in, before any rule
+ran: an excluder is never itself reduced by another rule first. An
+excluder's onset is its \code{onset_date} in \code{long} (or in \code{excluder_onsets}).
+When \code{long} comes from a windowed extract (\code{from}/\code{to} set to a
+prevalence window), that is the first record inside the window, not the
+date the excluder began, so an \code{onset_order} rule can then miss
+dispensings that came after an excluder which began before the window.
+
+\strong{Statuses} in the bundled table: \code{default} (P01, P03, E01-E03,
+E10-E15, H01, and P06, P07 and P12, which act only on the opt-in \code{copd}
+and \code{asthma} subgroups), \code{prior2016} (H03 only), \code{sensitivity} (E16, E17,
+H04, P10, P11), \code{option} (E18, E19, H06, P05), \code{dormant} (H02) and
+\code{rejected} (P02, H05, P08, P09: decided against and kept for the record;
+they can never be applied). Asking for a status that does not exist is an error.
+
+\code{status = "prior2016"} selects H03 only: Prior's whole-condition lipid rule
+(no dyslipidaemia, by either route, while IHD is present at \code{as_of}). It is
+\strong{not} a replication of Prior's algorithm. Prior's hypertension pieces are
+close to E10-E12, which are \code{default} rules here, and are evaluated with
+onset order rather than per spell; the distress composite is not in the
+package. \code{status = c("default", "prior2016")} runs the defaults with H03 in
+place of E01 (H03 replaces E01, so E01 is then not applied). H03 needs
+\code{as_of}; without it H03 cannot run, so E01 is applied instead and a
+warning says so.
+
+A rule whose input is missing (no \code{dispensings}, no \code{diagnoses}, no
+\code{person}, no \code{excluder_onsets} for an ICD-only excluder, no \code{as_of} for
+an \code{as_of} rule) is skipped with a message. A missing input never drops a
+whole condition.
 }
 \examples{
 # `long` is what mb_merge_all() returns; here it is typed in by hand.
@@ -128,11 +273,11 @@ long <- data.frame(
 out <- mb_apply_exclusions(long, quiet = TRUE)
 nrow(out) == 3
 
-# Prior replication: H03 drops the whole dyslipidemia row when both it and
-# IHD started on or before as_of.
-prior <- mb_apply_exclusions(long, status = "prior2016",
-                             as_of = as.Date("2015-01-01"), quiet = TRUE)
-!("dyslipidemia" \%in\% prior$condition[prior$pnr == "a"])
+# Prior's whole-condition lipid rule H03 drops the dyslipidemia row when
+# both it and IHD started on or before as_of.
+h03 <- mb_apply_exclusions(long, status = "prior2016",
+                           as_of = as.Date("2015-01-01"), quiet = TRUE)
+!("dyslipidemia" \%in\% h03$condition[h03$pnr == "a"])
 
 # Person rule P01 (prostate in women) needs YOUR person table with sex.
 long_p <- data.frame(pnr = c("m", "w"), condition = "prostate",

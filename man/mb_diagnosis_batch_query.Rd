@@ -21,6 +21,8 @@ mb_diagnosis_batch_query(
 \description{
 Returns an UNCOLLECTED table with mb_id, condition, first_date, last_date,
 onset_code, n_days (days with a matching record) and n_rows (matching
-records). The caller collects once and splits by condition.
+records). The caller collects once and splits by condition. On a lazy
+table, building it already runs the shared base once, into a temporary
+table (compute()).
 }
 \keyword{internal}

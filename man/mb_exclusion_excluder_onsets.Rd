@@ -2,11 +2,18 @@
 % Please edit documentation in R/exclusions.R
 \name{mb_exclusion_excluder_onsets}
 \alias{mb_exclusion_excluder_onsets}
-\title{Resolve excluder onsets from long and/or excluder_onsets}
+\title{Excluder onsets for one rule, from the input conditions and excluder_onsets}
 \usage{
-mb_exclusion_excluder_onsets(long, rule, excluder_onsets, id_col)
+mb_exclusion_excluder_onsets(excl_source, rule, excluder_onsets, id_col)
+}
+\value{
+list(status = "ok" / "missing", message, onsets)
 }
 \description{
-Resolve excluder onsets from long and/or excluder_onsets
+\code{excluder_condition} keys are looked up in \code{excl_source} (the input before
+any rule ran) and among condition names in \code{excluder_onsets}.
+\code{excluder_icd} codes are prefix-matched against the codes in
+\code{excluder_onsets}, after both are normalised with mb_normalize_icd10(), so
+the LPR form DI634 matches I63.
 }
 \keyword{internal}

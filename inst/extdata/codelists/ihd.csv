@@ -1,5 +1,5 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
-ihd,Ischemic heart disease,Circulatory,ATC,C01DA,FALSE,,2,365,dgt_medication.R line 94,Prior2016
+ihd,Ischemic heart disease,Circulatory,ATC,C01DA,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 94),Prior2016
 ihd,Ischemic heart disease,Circulatory,ICD10,I20,FALSE,,2,365,Prior I20-I25; first-pass 2026-09-28,Prior2016
 ihd,Ischemic heart disease,Circulatory,ICD10,I21,FALSE,,2,365,Prior I20-I25; first-pass 2026-09-28,Prior2016
 ihd,Ischemic heart disease,Circulatory,ICD10,I22,FALSE,,2,365,Prior I20-I25; first-pass 2026-09-28,Prior2016

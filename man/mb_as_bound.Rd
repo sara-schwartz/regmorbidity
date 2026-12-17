@@ -7,6 +7,10 @@
 mb_as_bound(x, label = "date")
 }
 \description{
-Coerce a from/to argument to a length-1 Date, or leave NULL alone
+Accepts only a Date, a date-time, or a "YYYY-MM-DD" string. A number is
+refused rather than converted: as.Date(1997) is 1975-06-21 (1997 days after
+1970-01-01), so a user writing from = 1997 out of habit from the old
+year >= 1997 filter would silently get a 1975 bound and lose the mother-CPR
+protection that \code{from} exists to give.
 }
 \keyword{internal}

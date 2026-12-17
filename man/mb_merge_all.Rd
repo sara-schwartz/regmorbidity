@@ -15,9 +15,19 @@ mb_merge_all(
 }
 \arguments{
 \item{diagnosis_dir, medication_dir}{The \code{outdir}s used for
-\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}} and \code{\link[=mb_extract_medication]{mb_extract_medication()}}. Either may be \code{NULL}.}
+\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}} and \code{\link[=mb_extract_medication]{mb_extract_medication()}}. Either may be
+\code{NULL}, to merge one half only. They must be two different folders: the
+same folder twice is an error, and so is a file whose \code{source} column
+says it belongs to the other half (swapped folders).}
 
-\item{codes}{A code list, used for the per-condition \code{logic} column.}
+\item{codes}{A code list: anything \code{\link[=mb_codelist]{mb_codelist()}} accepts (a data frame,
+a folder of CSVs or one CSV), as for the extractors. Used for the
+per-condition \code{logic} column, and to check that each condition's halves
+are all there: a condition with
+ICD-10 codes in \code{codes} but no file in \code{diagnosis_dir}, or with ATC codes
+but no file in \code{medication_dir}, gives a warning naming it. Such a
+condition is merged from the half that is there, which undercounts it.
+The usual cause is a failed extract (\code{status == "error"} in its summary).}
 
 \item{conditions}{Conditions to merge. \code{NULL} = every condition present in
 either directory.}
@@ -27,7 +37,8 @@ either directory.}
 \item{verbose}{Print one line per condition.}
 }
 \value{
-One long data frame, one row per person-condition.
+One long data frame, one row per person-condition. \code{NULL}, with
+a warning, when nobody met any condition.
 }
 \description{
 Merge every condition from the two extraction directories

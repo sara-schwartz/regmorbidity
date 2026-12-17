@@ -10,7 +10,8 @@ mb_run_conditions(
   outdir = NULL,
   resume = TRUE,
   verbose = TRUE,
-  unit = "records"
+  unit = "records",
+  source = NULL
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ in memory and write nothing.}
 \item{verbose}{Print progress.}
 
 \item{unit}{Word for the progress line, e.g. "dispensings" or "diagnoses".}
+
+\item{source}{\code{"medication"} or \code{"diagnosis"}: which half this run writes.
+Used to refuse an \code{outdir} that already holds the other half's files;
+see \code{\link[=mb_check_outdir_source]{mb_check_outdir_source()}}. \code{NULL} skips that check.}
 }
 \value{
 A list with \code{results} (named, \code{NULL} entries where written to disk)

@@ -24,28 +24,50 @@ mb_extract_diagnosis(
 )
 }
 \arguments{
-\item{lpr}{The diagnosis register. A lazy table (arrow / duckplyr / dbplyr)
-or a plain data frame.}
+\item{lpr}{The diagnosis register. A lazy dbplyr table (DuckDB on DST),
+an Arrow dataset, or a plain data frame. Input from
+\code{duckplyr::read_parquet_duckdb()} is not supported.}
 
 \item{conditions}{Conditions to extract. \code{NULL} = every ICD-10 condition in
-\code{codes}.}
+\code{codes}. This only picks conditions out of \code{codes}; it does not change
+their definitions. Codes shared between conditions (the \code{overlap} column)
+were already settled when \code{codes} was made, against every condition in
+it. So with the default \code{codes = mb_codelist()}, which loads liver,
+\code{conditions = "alcohol"} extracts alcohol WITHOUT K70, because K70 went
+to liver. To count K70 as alcohol, pass
+\code{codes = mb_codelist(conditions = "alcohol")}. This is deliberate: a
+project that extracts its conditions in several calls gets the same
+definitions as one that extracts them all at once, so nothing is counted
+twice. See the vignette section "Codes shared between conditions
+(overlap)".}
 
 \item{codes}{A code list; see \code{\link[=mb_codelist]{mb_codelist()}}.}
 
 \item{outdir}{Directory for one \code{.rds} per condition. \code{NULL} = return the
-results as a named list instead of writing anything.}
+results as a named list instead of writing anything. Use a separate
+\code{outdir} for the medication half: both halves name their files
+\verb{<condition>.rds}. A run stops with an error if \code{outdir} already holds
+medication results.}
 
 \item{resume}{Skip conditions whose \code{.rds} is already in \code{outdir}.}
 
 \item{id_col, code_col, date_col}{Column names. \code{code_col} and \code{date_col}
 default to \code{C_DIAG}/\code{D_INDDTO}, the LPR2 names used in \code{streamlineMM.R}
 and DST's own field names, kept as-is. \code{id_col} defaults to lowercase
-\code{pnr}, matching this package's own convention rather than her renamed
-\code{PNR} - see DECISIONS.md.}
+\code{pnr}, matching this package's own convention rather than the uppercase
+\code{PNR} that Jie Zhang's \code{streamlineMM.R} renames it to. The register
+codes in \code{code_col} must be in upper case without dots or spaces, as LPR
+stores them (\code{DE119}, with or without the leading D): the first,
+pushed-down filter matches the column as it is, so \code{de11.9} would be
+dropped. The code list itself may be written either way. \code{date_col}
+should be a \code{Date}; see \code{\link[=mb_extract_medication]{mb_extract_medication()}} for date-time columns.}
 
-\item{from, to}{Inclusive date window on \code{date_col} (Date or \code{NULL}).
-Defaults (\code{NULL}, \code{NULL}) keep the entire register. Applied early,
-before the code filter. Same contract as \code{\link[=mb_extract_medication]{mb_extract_medication()}}.}
+\item{from, to}{Inclusive date window on \code{date_col}: a \code{Date} such as
+\code{as.Date("1994-01-01")}, a \code{"YYYY-MM-DD"} string, or \code{NULL}. A bare year
+is refused. Defaults (\code{NULL}, \code{NULL}) keep the entire register. Applied
+early, before the code filter. Same contract as
+\code{\link[=mb_extract_medication]{mb_extract_medication()}}. See the section "Onset date" for why \code{from}
+matters even though it is optional here.}
 
 \item{diag_types}{Diagnosis types to keep, e.g. \code{c("A", "B")} for action
 and secondary diagnoses. \code{NULL} (default) keeps every type. Applied in the
@@ -75,7 +97,11 @@ join rather than a literal list - see \code{\link[=mb_restrict_ids]{mb_restrict_
 \value{
 With \code{outdir}: a summary data frame, invisibly. Without: a named list
 of per-condition data frames, with the summary attached as an attribute.
-\strong{Always check \code{summary$status}.}
+\strong{Always check \code{summary$status}.} The summary counts are defined as in
+\code{\link[=mb_extract_medication]{mb_extract_medication()}}: \code{n_rows} is the sum of \code{n_records} over every
+person with a matching record, so with \code{dedupe_same_day = TRUE} it counts
+person-days, not register rows. For diagnoses \code{n_persons_any} and
+\code{n_persons} are equal, since one record is enough.
 }
 \description{
 Runs one condition at a time and writes each result to its own \code{.rds}, so an
@@ -83,6 +109,38 @@ interrupted run resumes where it stopped. Same contract as
 \code{\link[=mb_extract_medication]{mb_extract_medication()}}, so the two halves can be combined with
 \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}.
 }
+\details{
+\strong{Tested on synthetic data only.} Neither this function nor
+\code{\link[=mb_extract_diagnosis_batch]{mb_extract_diagnosis_batch()}} has been run on real register data. On the
+medication side, only the batched design was checked on DST, on
+2026-09-26, by a prototype script (the first 3000 matching people per
+condition); the package's medication functions have not yet run on DST
+either.
+}
+\section{Onset date}{
+
+The onset date is the date of the person's first matching ICD-10 record
+inside the \code{from}/\code{to} window, read from \code{date_col}. It is not the date
+the disease began, and not necessarily the first diagnosis in the
+person's life:
+\itemize{
+\item LPR used ICD-8 until the end of 1993 and ICD-10 from 1994. ICD-8 codes
+never match an ICD-10 code list, so a person diagnosed before 1994 gets
+the date of their first ICD-10 record instead. Onsets are therefore
+left-truncated at 1994.
+\item Outpatient and emergency contacts, and psychiatric records, are in LPR
+only from 1995, so conditions mainly diagnosed there are left-truncated
+at 1995.
+\item In LPR2 (until 2019), \code{D_INDDTO} on an outpatient course is the date the
+course STARTED. A diagnosis recorded on a long course gets the course
+start as its date, which can be years before the diagnosis was made.
+}
+
+So read every onset as "first ICD-10 record in the window". A \code{from} of
+1995-01-01 or later puts all conditions on the same footing: from then on
+ICD-10, outpatient, emergency and psychiatric records are all present.
+}
+
 \examples{
 # A tiny made-up diagnosis register (LPR-style column names)
 lpr <- data.frame(

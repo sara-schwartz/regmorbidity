@@ -20,8 +20,9 @@ result is a list of things that change results.}
 A data frame with one row per change: \code{condition}, \code{vocab_id},
 \code{change}, \code{item}, \code{old}, \code{new}. Zero rows means the two are equivalent.
 \code{change} is one of "condition added", "condition removed", "code added",
-"code removed", "exclude changed", "overlap changed", "rule changed" or
-"label changed".
+"code removed", "exclude changed", "overlap changed", "rule changed",
+"group changed" (\code{vocab_id} is blank and \code{item} names the groups-table
+column) or "label changed".
 }
 \description{
 Both sides are normalised the way \code{\link[=mb_codelist]{mb_codelist()}} does it, so reordering,
@@ -29,5 +30,16 @@ whitespace, letter case and a blank-versus-\code{FALSE} exclude cell are not
 reported as changes. What is reported is a change to the definition,
 including a changed \code{overlap} partner. Every row is compared: subgroups
 are not left out and overlap rows are not resolved away.
+}
+\details{
+When both \code{old} and \code{new} are folders, their \code{condition_groups.csv} tables
+are compared too, on \code{level}, \code{subgroup_of} and \code{replaces_group}. Those
+decide which keys load by default and so change the multimorbidity count
+without any code changing. A key missing from a groups table is read as a
+plain group, which is how \code{\link[=mb_codelist]{mb_codelist()}} treats it, so adding a row that
+only restates that is not reported.
+
+\code{min_prescriptions} and \code{window_days} are compared on ATC rows only, as
+they are only read there.
 }
 \keyword{internal}

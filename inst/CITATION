@@ -1,0 +1,28 @@
+# How to cite regmorbidity: shown by citation("regmorbidity").
+#
+# The authors are read from Authors@R in DESCRIPTION, so the two can never
+# disagree. Only people with the role "aut" are listed: "cre" (maintainer)
+# is a role inside the package, not a separate author.
+# The version comes from DESCRIPTION too (meta$Version), because the code
+# lists are working drafts that change between versions: a reader needs the
+# exact version to reproduce a count.
+# The year is fixed at 2026 rather than read from a Date field, which
+# DESCRIPTION does not have.
+# When the methods paper is published, add it here as a second bibentry()
+# and remove the "in preparation" sentence from the note.
+
+pkg_authors <- eval(parse(text = meta[["Authors@R"]]))
+pkg_authors <- pkg_authors[vapply(pkg_authors, function(p) "aut" %in% p$role,
+                                  logical(1))]
+
+bibentry(
+  bibtype = "Manual",
+  title   = "regmorbidity: Condition Indicators from Danish Register Data with Editable Code Lists",
+  author  = pkg_authors,
+  year    = "2026",
+  note    = paste0("R package version ", meta$Version,
+                   ". A methods paper is in preparation"),
+  url     = "https://github.com/sara-schwartz/regmorbidity"
+)
+# No textVersion: R writes the plain-text citation from the fields above, so
+# the author names are not typed in a second place that could drift.

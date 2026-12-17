@@ -15,42 +15,169 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
 library(regmorbidity)
 ```
 
-## What this vignette is for
-
-This vignette **deepens** the README. Read the README first for install, what
-you supply, the DST DuckDB path, the recommended five-step workflow, and the
-core function list. This page does **not** repeat a full API inventory.
-
-Register chunks below are not executed. On DST, `lmdb` is your LMDB view
-(see the README) and `lpr` is the combined diagnosis table built in the next
-section. Load lists with `mb_codelist()`. The examples in *Optional:
-cross-condition exclusion rules* are the exception: they run on small
-tables typed in by hand.
-
-The package currently ships 59 default condition keys (`adhd` included)
-and 7 opt-in subgroups (see *Groups and subgroups*).
+## Before you start
 
 regmorbidity derives **condition indicators with dates** from Danish register
 data - hospital diagnoses (LPR) and dispensings (LMDB) - using editable CSV
 code lists rather than hard-coded rules. It computes no score and is not an
-implementation of any published multimorbidity index. The bundled lists take
-their starting point in Prior et al. (2016) and are a starting point to
-revise, not an instrument to cite.
+implementation of the Danish Multimorbidity Index or of any other published
+index. The bundled lists take their starting point in Prior et al. (2016) and
+are working drafts to revise, not an instrument to cite.
+
+The package reports *morbidity*: which conditions a person has, and since
+when. Whether you then call them *comorbidity* (conditions comorbid to an
+index condition you chose) or *multimorbidity* (two or more conditions, none
+privileged) is a choice your study makes.
+
+This page is a tutorial in the order you work. The first half is the main
+path, from opening the registers to a count per person. The second half,
+from *Optional: cross-condition exclusion rules* on, is for when you need
+it: exclusion rules, groups and subgroups, codes shared between conditions,
+editing code lists, further checks, and the references.
+
+**How far it has been tested.** Only a prototype script of the batched
+medication design has run on the real dispensing register at Statistics
+Denmark (DST): on 2026-09-26, on the first 3000 matching people per
+condition, under the 15 ATC code lists of that date, its onsets matched Jie
+Zhang's `flag_users()` exactly. The package functions were written
+afterwards and have not yet run on DST, and the current lists have not been
+re-run there. The diagnosis extractors (sequential and batch), the LPR query
+below and the exclusion rules have been tested on **synthetic data only**.
+Run the check in *Check the code lists against your registers* before you
+rely on a diagnosis onset.
+
+**What the registers can and cannot show.** Say these when you report a
+number:
+
+- **A dispensing is not a disease.** The medication half counts drugs
+  collected at a pharmacy, which is neither the drug being taken nor the
+  condition it treats. Many drugs have several indications: a beta-blocker
+  counts towards hypertension whether it was given for blood pressure,
+  angina, heart failure or migraine, unless you run the optional exclusion
+  rules.
+- **LMDB covers community pharmacies only.** Drugs given in hospital, bought
+  over the counter or supplied by institutions are not in it, so conditions
+  treated mainly in hospital are undercounted.
+- **LPR covers hospital contacts only.** General practice and practising
+  specialists are not in it, so conditions managed mainly there
+  (osteoarthritis, back disease, much depression and anxiety) are
+  undercounted unless they have a medication route.
+- **A code that matches nothing gives a zero, not an error.** Prior's own
+  extract had no ATC groups S and V, which left the glaucoma drugs and
+  oxygen empty. Check every code with `mb_check_codes()` before you
+  interpret a zero.
+
+**Register chunks are not run here.** They assume your DST connection, with
+`lmdb` your LMDB table and `lpr` the diagnosis table built below. Chunks that
+only read the bundled code lists, and the exclusion examples (on small tables
+typed in by hand), are run when this page is built, and their output is
+shown.
+
+### Words used on this page
+
+- **Condition key** - the short name of one condition, such as `diabetes`.
+  The bundled lists have 59 by default.
+- **Code list** - the table of ICD-10 and ATC codes that define each
+  condition, loaded with `mb_codelist()` (one row per code). This page calls
+  it `codes`.
+- **The two halves** - the *diagnosis half* (ICD-10 codes, found in LPR) and
+  the *medication half* (ATC codes, found in LMDB). A condition may have
+  codes in one half or both.
+- **Onset date** - for the diagnosis half, the date of the first matching
+  record; for the medication half, the date of the dispensing that meets the
+  condition's rule (usually the 2nd within 365 days). It is the date the
+  register first shows the condition, not the date the disease began.
+- **outdir** - the folder an extractor writes into: one `.rds` file per
+  condition.
+- **`long`** - one row per person per condition, after the halves are
+  merged. **`wide`** - one row per person, one onset-date column per
+  condition.
+- **Ever-after count** - once a condition's rule is met, it counts at every
+  later date, with no recovery. This is what `mb_count_conditions()` gives.
+- **Group and subgroup** - a few conditions come at two levels, such as
+  `diabetes` (group) and `diabetes_type1` / `diabetes_type2` (subgroups).
+  Groups load by default; see *Groups and subgroups*.
+
+## Opening the registers on DST
+
+On DST, open the registers as parquet through DBI + duckdb + dbplyr, not as
+SAS loaded into R's memory. Replace the folder path with **your** project's
+parquet folder. In the file pattern, `**` is a DuckDB glob meaning "this
+folder and every subfolder", and `*.parquet` means "every file ending in
+`.parquet`". Together, `'.../lmdb/**/*.parquet'` reads every parquet file
+under the LMDB folder, which is typical when years are split into
+subfolders. If a register sits in one flat folder, `'.../lmdb/*.parquet'`
+does the same.
+
+All registers must be opened on the **same** connection, because the LPR
+tables are joined to each other below and a join only works inside one
+connection.
+
+```{r, eval = FALSE}
+library(DBI)
+library(duckdb)
+library(dplyr)
+
+con <- dbConnect(duckdb())
+
+register_folder <- "E:/workdata/YOUR_PROJECT/cleaned-data/parquet-registers"
+
+# One view per register folder. Leave out any you do not have (for example
+# the LPR2 psychiatry tables psyk_adm / psyk_diag).
+for (register in c("lmdb", "lpr_adm", "lpr_diag", "lpr_a_kontakt",
+                   "lpr_a_diagnose", "psyk_adm", "psyk_diag")) {
+  dbExecute(con, paste0(
+    "CREATE VIEW ", register, " AS SELECT * FROM read_parquet('",
+    register_folder, "/", register, "/**/*.parquet')"
+  ))
+}
+
+# Lazy tables: nothing is loaded into R yet. Column-name case differs
+# between deliveries, hence rename_with(tolower).
+lmdb           <- tbl(con, "lmdb")           %>% rename_with(tolower)
+lpr_adm        <- tbl(con, "lpr_adm")        %>% rename_with(tolower)
+lpr_diag       <- tbl(con, "lpr_diag")       %>% rename_with(tolower)
+lpr_a_kontakt  <- tbl(con, "lpr_a_kontakt")  %>% rename_with(tolower)
+lpr_a_diagnose <- tbl(con, "lpr_a_diagnose") %>% rename_with(tolower)
+psyk_adm       <- tbl(con, "psyk_adm")       %>% rename_with(tolower)
+psyk_diag      <- tbl(con, "psyk_diag")      %>% rename_with(tolower)
+
+# When finished:
+# dbDisconnect(con, shutdown = TRUE)
+```
+
+**Produces:** `lmdb` and the six LPR tables, as lazy DuckDB tables.
+
+The batch extractors need exactly this kind of table (or a data frame). The
+sequential extractors also accept an Arrow dataset. Input from
+`duckplyr::read_parquet_duckdb()` or `fastreg::read_register()` is not
+supported ([fastreg](https://dp-next.github.io/fastreg/) is still useful for
+converting SAS to parquet).
 
 ## Building the LPR table on DST
 
-LPR comes as four files: LPR2 (to 2019) and LPR3 (from 2019), each split
-into a contact table (person and date) and a diagnosis table (code). Open
-all four, and LMDB, as views on one DuckDB connection, as shown in the
-README section *On DST: parquet + DuckDB*. The package needs one table with person, code and date. You do **not** have to
-save a combined file: the query below joins and stacks the four lazily, and
-DuckDB runs it when the package asks for data.
+LPR comes as LPR2 (to 2019) and LPR3 (from 2019), each split into a contact
+table (person and date) and a diagnosis table (code). Before 2019,
+psychiatric diagnoses are in a separate pair of LPR2 tables. The package
+needs one table with person, code and date. You do **not** have to save a
+combined file: the query below joins and stacks the tables lazily, and DuckDB
+runs it when the package asks for data.
 
 ```{r, eval = FALSE}
-# LPR2: contacts and diagnoses share the key recnum
+# LPR2 somatic: contacts and diagnoses share the key recnum
 lpr2 <- lpr_adm %>%
   select(pnr, recnum, D_INDDTO = d_inddto) %>%
   inner_join(lpr_diag %>% select(recnum, C_DIAG = c_diag, C_DIAGTYPE = c_diagtype),
+             by = "recnum") %>%
+  select(pnr, C_DIAG, D_INDDTO, C_DIAGTYPE)
+
+# LPR2 psychiatry: the same four columns from psyk_adm / psyk_diag. Without
+# this branch, psychiatric conditions lose every diagnosis before 2019. Some
+# deliveries call the keys k_recnum (contacts) and v_recnum (diagnoses), and
+# the person v_cpr: rename them to recnum and pnr first if yours do.
+lpr2_psyk <- psyk_adm %>%
+  select(pnr, recnum, D_INDDTO = d_inddto) %>%
+  inner_join(psyk_diag %>% select(recnum, C_DIAG = c_diag, C_DIAGTYPE = c_diagtype),
              by = "recnum") %>%
   select(pnr, C_DIAG, D_INDDTO, C_DIAGTYPE)
 
@@ -76,93 +203,308 @@ lpr3 <- lpr_a_kontakt %>%
   ) %>%
   select(pnr, C_DIAG, D_INDDTO, C_DIAGTYPE)
 
-# Stacked. The columns are named after the package defaults (pnr, C_DIAG,
+# Stacked. Reduce() is needed for three tables: union_all(a, b, c) does not
+# stack c. The columns are named after the package defaults (pnr, C_DIAG,
 # D_INDDTO, C_DIAGTYPE), so mb_extract_diagnosis(lpr, ...) needs no column
 # arguments. The diagnosis type is carried along for diag_types (below).
-lpr <- union_all(lpr2, lpr3)
+lpr <- Reduce(union_all, list(lpr2, lpr2_psyk, lpr3))
 
-# Check before extracting: rows per source with no date. Expect 0 and 0.
-lpr2 %>% filter(is.na(D_INDDTO)) %>% count() %>% collect()
-lpr3 %>% filter(is.na(D_INDDTO)) %>% count() %>% collect()
+# Check before extracting: rows per source with no date. Expect 0, 0 and 0.
+lpr2      %>% filter(is.na(D_INDDTO)) %>% count() %>% collect()
+lpr2_psyk %>% filter(is.na(D_INDDTO)) %>% count() %>% collect()
+lpr3      %>% filter(is.na(D_INDDTO)) %>% count() %>% collect()
 ```
 
-Checked on synthetic tables of this shape, not yet on DST. Four things to
-know before relying on it:
+**Produces:** `lpr`, one lazy table with the columns `pnr`, `C_DIAG`,
+`D_INDDTO` and `C_DIAGTYPE`.
 
-- **LPR2 psychiatry is a separate register** (`t_psyk_adm`, `t_psyk_diag`)
-  with its own column names. Without it, psychiatric conditions lose every
-  diagnosis before 2019. Build a third branch with the same three columns,
-  and stack all three with `Reduce(union_all, list(lpr2, lpr2_psyk, lpr3))`:
-  `union_all(a, b, c)` silently ignores `c`.
+Checked on synthetic tables of this shape, **not yet on DST**. Things to know
+before relying on it:
+
+- **All four columns in every branch.** Each branch must carry `pnr`,
+  `C_DIAG`, `D_INDDTO` and `C_DIAGTYPE`. A branch without `C_DIAGTYPE`
+  combined with `diag_types =` (below) loses every row, because rows with a
+  missing type are dropped when that filter is set.
+- **Codes as LPR stores them.** `C_DIAG` must be upper case with no dots or
+  spaces (`DE119`), as LPR delivers it: the code filter runs in DuckDB on the
+  raw column, so a hand-made `de11.9` would be dropped. The code list itself
+  may write `E11`, `DE11` or `E11.9`.
 - **Check where your `lpr_adm` ends.** If it stops before DST's LPR2 closed
   (31 March 2019), the LPR3 filter above also removes the contacts in the gap.
   Both are covered in the [registers
-  guide](https://steno-aarhus.github.io/registers-guide/extract-from-lpr.html).
-- **Diagnosis type.** By default every type counts. To use only action and
-  secondary diagnoses, pass `diag_types = c("A", "B")` to
-  `mb_extract_diagnosis()`. The filter runs before the first diagnosis is
+  guide](https://registerguide.org/extract-from-lpr.html).
+- **Diagnosis type: we recommend A and B for the main analysis.** By
+  default every type counts, including referral (H), temporary (M) and
+  complication (C) diagnoses in LPR2. Because one contact makes a case for
+  life, one referral for a suspected disease would make a lifelong case.
+  Danish practice counts action and secondary diagnoses only (RUKS does), so
+  pass `diag_types = c("A", "B")` to `mb_extract_diagnosis()` for the main
+  analysis, and keep every type as a sensitivity analysis. The default stays
+  every type so that no earlier run changes its numbers. The filter runs before the first diagnosis is
   found, so the onset becomes the first A or B diagnosis, which can be later
   than the first diagnosis of any type. Filtering the output afterwards
   cannot do that. G (underlying condition) exists only 1995-2003. The type
   codes are described in the [registers
-  guide](https://steno-aarhus.github.io/registers-guide/understand-lpr.html#diagtype).
+  guide](https://registerguide.org/understand-lpr.html#diagtype).
 - **Each condition re-runs the joins.** `mb_extract_diagnosis()` runs one
-  condition at a time, so the joins above run once per condition. Two ways
-  round that: save the combined table once with `lpr <- compute(lpr)` on
-  the same connection, or use `mb_extract_diagnosis_batch()` (below).
+  condition at a time, so the joins above run once per condition (56 times
+  with the default list). Two ways round that: save the combined table once
+  with `lpr <- compute(lpr)` on the same connection (this keeps the whole
+  combined LPR in the DuckDB session, so check your project's memory first),
+  or use `mb_extract_diagnosis_batch()` (*Option: all diagnosis conditions in
+  one query*, below).
+
+**What a diagnosis onset date means.** It is the date of the person's first
+matching ICD-10 record inside `from`/`to`, not the date the disease began.
+LPR used ICD-8 until the end of 1993, and ICD-8 codes never match an ICD-10
+list, so onsets are left-truncated at 1994. Outpatient, emergency and
+psychiatric records are in LPR only from 1995. In LPR2, `D_INDDTO` on an
+outpatient course is the date the course started, which can be years before
+the diagnosis was recorded. A `from` of 1995-01-01 or later puts all
+conditions on the same footing. More in `?mb_extract_diagnosis`, section
+*Onset date*.
+
+## Check the code lists against your registers
+
+Run this once before the first long extract on a new project or a new code
+list. A code that never matches the register gives a **silent zero**: it
+looks exactly like "nobody has this condition". Typos, retired codes and a
+missing ATC chapter all look like that.
+
+`mb_check_codes()` counts, for each code in the list, how many register rows
+match it (prefix match, as the extractors do). It checks one half at a time:
+`vocab = "ATC"` (the default) against LMDB, or `vocab = "ICD10"` against
+LPR, where both sides are compared without the Danish D, as the diagnosis
+extractors do. The ICD-10 check is the only preflight for the diagnosis
+half, which has not yet run on real register data. If the column clearly
+holds the other kind of code, the function stops and says which `vocab` to
+use.
+
+```{r, eval = FALSE}
+# On DST: lmdb and lpr from the sections above; codes from mb_codelist().
+codes <- mb_codelist()
+
+chk_icd <- mb_check_codes(lpr,  codes, code_col = "C_DIAG", vocab = "ICD10")
+chk_atc <- mb_check_codes(lmdb, codes, code_col = "atc")
+
+# One row per list code: condition, vocab_id, code, exclude, n_records
+# (matching register rows) and found. The include codes that match nothing:
+chk_icd[!chk_icd$found & !chk_icd$exclude, c("condition", "code")]
+chk_atc[!chk_atc$found & !chk_atc$exclude, c("condition", "code")]
+```
+
+**Produces:** `chk_icd` and `chk_atc`, one row per code. The message printed
+alongside lists every code that matches nothing, on one line, exclude rows
+included. An exclude code that never occurs is harmless (there was nothing
+to remove), so read the include rows from the table as above. A zero on an
+include row means the extractor would also find nothing for that code: fix
+the list, or check the register window, before a multi-hour DST run.
+
+## The full workflow, step by step
+
+The whole main path in one chunk, numbered as in the README. The sections
+after it say what each step produces. The dates are placeholders: use your
+study window.
+
+```{r, eval = FALSE}
+# On DST: lmdb and lpr from the sections above.
+# cohort: YOUR study population, one row per person with pnr and, if each
+# person has one, index_date (a Date).
+
+# 1. Code lists. All bundled conditions:
+codes <- mb_codelist()
+#    A named subset:          mb_codelist(conditions = c("hypertension", "diabetes"))
+#    Your own folder of CSVs: mb_codelist("path/to/my_codelists/")
+
+# 1b. Check the codes against your registers (section above).
+chk_icd <- mb_check_codes(lpr,  codes, code_col = "C_DIAG", vocab = "ICD10")
+chk_atc <- mb_check_codes(lmdb, codes, code_col = "atc")
+
+# 2. Diagnoses from LPR: one onset .rds per condition in data/dx/.
+dx_summary <- mb_extract_diagnosis(
+  lpr, codes = codes, outdir = "data/dx",
+  from = as.Date("1995-01-01"),  # inclusive start
+  to   = as.Date("2018-12-31")   # optional inclusive end
+)
+
+# 3. Medications from LMDB, all conditions in one query: data/rx/.
+rx_summary <- mb_extract_medication_batch(
+  lmdb, codes = codes, outdir = "data/rx",
+  from = as.Date("1997-01-01"),  # required on LMDB (mother-CPR, see below)
+  to   = as.Date("2018-12-31")   # optional
+)
+
+# A condition that fails only warns. Stop rather than merge half a condition.
+stopifnot(!any(dx_summary$status == "error"),
+          !any(rx_summary$status == "error"))
+
+# 4. Merge the halves: long, one row per person per condition.
+long <- mb_merge_all("data/dx", "data/rx", codes = codes)
+
+# 5. One row per person, one onset-date column per condition: wide.
+wide <- mb_to_wide(long)
+
+# 6. Join onto YOUR cohort and count the conditions present before each
+#    person's index date. People with no condition are only in cohort.
+cohort_with_conditions <- dplyr::left_join(cohort, wide, by = "pnr")
+cohort_with_conditions <- mb_count_conditions(cohort_with_conditions,
+                                              as_of = "index_date")
+```
+
+Two rules for the output folders:
+
+- **One `outdir` per half.** The diagnosis and medication extractors write
+  files with the same names (`diabetes.rds`), so a run stops before doing
+  anything if its `outdir` already holds the other half's results.
+- **A fresh `outdir` per run.** With `resume = TRUE` (the default), an
+  extractor skips conditions whose `.rds` already exists, so a folder of
+  leftover results can silently keep stale onsets. Use a new folder, or
+  clear the old files, whenever the code list, the window or the cohort
+  changes.
+
+### Step 1: load the code lists
+
+`mb_codelist()` with no arguments reads the CSV files that ship with the
+package; you pass no file paths.
+
+```{r}
+codes <- mb_codelist()
+length(unique(codes$condition))   # condition keys loaded by default
+head(codes[, c("condition", "vocab_id", "code", "exclude",
+               "min_prescriptions", "window_days", "logic")])
+```
+
+**Produces:** `codes`, a data frame with one row per code. The columns that
+change what is extracted are `vocab_id` (`ATC` or `ICD10`), `code` (a prefix:
+`E11` matches `E119`), `exclude`, `overlap`, `min_prescriptions` and
+`window_days` (the medication rule), and `logic` (`OR` or `AND`: whether the
+condition needs a diagnosis or a dispensing, or both). `note` and `source`
+say why each code is there and where it comes from (*Citing the code
+lists*). All the columns are described in *Editing the code lists*.
+
+### Step 2: diagnoses
+
+`mb_extract_diagnosis()` runs one condition at a time over `lpr` and writes
+one `.rds` per condition with ICD-10 codes into its `outdir`. For the main
+analysis we recommend `diag_types = c("A", "B")` (see *Diagnosis type*
+under *Building the LPR table on DST*).
+
+**Produces:** `data/dx/<condition>.rds`, one row per person who has the
+condition, and `dx_summary`, one row per condition (*Checking a run*). A
+made-up `data/dx/diabetes.rds`:
+
+| pnr | condition | source | onset_date | onset_code | n_records | first_date | last_date |
+|---|---|---|---|---|---|---|---|
+| a | diabetes | diagnosis | 2010-05-01 | E110 | 2 | 2010-05-01 | 2012-03-01 |
+
+`onset_code` is the code that set the onset; `n_records` counts the days with
+a matching record over the whole period; `first_date` and `last_date` are the
+first and last of them.
 
 ### Option: all diagnosis conditions in one query
 
 `mb_extract_diagnosis_batch()` takes the same arguments and gives the same
 result as `mb_extract_diagnosis()`, but runs every condition in one query
 and finds each person's first diagnosis inside DuckDB. Only one row per
-person and condition is loaded into R, and the joins run once.
+person and condition is loaded into R. The rows any condition could match
+are saved once as a temporary table in the DuckDB session, so the LPR joins
+run once instead of once per condition.
 
 ```{r, eval = FALSE}
-mb_extract_diagnosis_batch(lpr, codes = codes, outdir = "data/dx")
+dx_summary <- mb_extract_diagnosis_batch(lpr, codes = codes, outdir = "data/dx",
+                                         from = as.Date("1995-01-01"),
+                                         to   = as.Date("2018-12-31"))
 ```
 
-It is new and **has not yet been run on DST**, so for now it is an option
-next to `mb_extract_diagnosis()`, not a replacement. Use
-`mb_extract_diagnosis()` when you need `keep_events = TRUE`, per-condition
-resume, or an Arrow dataset. One query means one error stops all
-conditions.
+Like `mb_extract_diagnosis()`, it has been tested on synthetic data only.
+Use `mb_extract_diagnosis()` when you need `keep_events = TRUE`,
+per-condition resume, or an Arrow dataset. One query means one error stops
+all conditions.
 
-## Directory form (real DST-style outdirs)
+### Step 3: medications
 
-Same pipeline as the README, writing one `.rds` per condition. Use a
-**fresh** `outdir`, or clear old files first: with `resume = TRUE` (the
-default), extractors skip conditions whose `.rds` already exists. Reusing a
-dirty folder of leftover results can silently keep stale onsets.
+`mb_extract_medication_batch()` asks DuckDB for every condition's onset in
+one pass and never loads the matching dispensings into R. It is the
+recommended medication extractor; `mb_extract_medication()` is the backup
+(*Batch vs sequential detail*). `from` is required, written as a date: until
+1996 children's prescriptions were often recorded under the mother's CPR
+number (Pottegard et al. 2016), so use `from = as.Date("1997-01-01")`. The
+rule each condition must meet is in the code list (*Medication rules in
+brief*).
 
-```{r, eval = FALSE}
-# On DST: lmdb from the README, lpr from the section above.
-# All bundled conditions:  codes <- mb_codelist()
-# A named subset:          codes <- mb_codelist(conditions = c("hypertension", "diabetes"))
-# Your own folder of CSVs: codes <- mb_codelist("path/to/my_codelists/")
-codes <- mb_codelist(conditions = "hypertension")
+**Produces:** `data/rx/<condition>.rds` for each condition with ATC codes,
+with the same columns as the diagnosis files, and `rx_summary`. Here
+`onset_date` is the date of the dispensing that met the rule (the 2nd within
+365 days, say) and `onset_code` its ATC code. With
+`dedupe_same_day = FALSE`, dispensings on the same day are taken in code
+order, so `onset_code` is the same from both medication extractors.
 
-mb_extract_diagnosis(
-  lpr, codes = codes, outdir = "data/dx",
-  from = as.Date("1995-01-01"),  # inclusive start; placeholder
-  to   = as.Date("2018-12-31")   # optional; omit to leave open-ended
-)
-mb_extract_medication_batch(
-  lmdb, codes = codes, outdir = "data/rx",
-  from = as.Date("1997-01-01"),  # required on LMDB (mother-CPR; see README)
-  to   = as.Date("2018-12-31")   # optional; not required
-)
+### Checking a run
 
-long <- mb_merge_all("data/dx", "data/rx", codes = codes)
-wide <- mb_to_wide(long)
-mb_count_conditions(wide, as_of = "2015-01-01")  # placeholder as-of date
-```
+Every extractor returns a summary with one row per condition. An extractor
+that fails on a condition warns, writes no file for it and moves on to the
+next, so **check `status`** before merging. The columns that count:
 
-### Conditions at each person's own index date
+- `status`: `"done"`, `"skipped"` (resume found the file) or `"error"`.
+  A condition where people matched the codes but nobody met the rule is
+  `"done"`, with an empty onset table.
+- `n_rows`: the records behind the result, summed over everyone who matched:
+  records with a person id and a date, after exclude codes, counted once per
+  person-day when `dedupe_same_day = TRUE`. The four extractors count it the
+  same way.
+- `n_persons_any`: people with at least one such record.
+- `n_persons`: people who met the rule.
 
-Most cohorts have an index date per person (diagnosis, surgery, inclusion),
-and covariates should describe the state on that date. Join the conditions
-onto your study population, then name the index date column in `as_of`:
+If an extract failed, run it again with the same `outdir`: resume redoes
+only what is missing.
+
+### Step 4: merge the halves
+
+`mb_merge_all()` reads both folders and combines each condition's diagnosis
+and medication onsets, following the condition's `logic` (*Merge logic (OR /
+AND)*). Pass the same `codes` you extracted with (a data frame, a folder or
+a CSV file, as `mb_codelist()` accepts): they say which conditions need both
+halves. It warns when a condition has ICD-10 codes in `codes` but no file in
+the diagnosis folder, or ATC codes but no file in the medication folder. To
+merge one half on purpose, pass `NULL` for the other folder.
+
+**Produces:** `long`, one row per person per condition, both halves side by
+side; `NULL`, with a warning, when nobody met any condition. `source` says
+where the onset came from: `diagnosis`, `medication` or `both`. (The
+`source` column of a code list is something else, the reference key for a
+code; the two share a name only.) Made up:
+
+| pnr | condition | source | onset_date | icd_date | rx_date | n_icd | n_rx |
+|---|---|---|---|---|---|---|---|
+| a | diabetes | both | 2009-04-02 | 2010-05-01 | 2009-04-02 | 2 | 2 |
+| c | dyslipidemia | medication | 2013-05-01 | NA | 2013-05-01 | NA | 2 |
+| b | heart_failure | diagnosis | 2014-02-01 | 2014-02-01 | NA | 1 | NA |
+
+If you use the optional exclusion rules, they are applied to `long` here,
+before step 5 (*Optional: cross-condition exclusion rules*).
+
+### Step 5: one row per person
+
+`mb_to_wide()` turns `long` into `wide`.
+
+**Produces:** `wide`, one row per person with at least one condition, and
+one column per condition holding the onset date (`NA` = not present). People
+with no condition at all are **not** rows of `wide`, so never compute a
+prevalence or a mean count on `wide` alone: join it onto your study
+population first (step 6).
+
+| pnr | diabetes | dyslipidemia | heart_failure |
+|---|---|---|---|
+| a | 2009-04-02 | NA | NA |
+| b | NA | NA | 2014-02-01 |
+| c | NA | 2013-05-01 | NA |
+
+### Step 6: count conditions at each person's index date
+
+Most cohorts have an index date per person (diagnosis,
+surgery, inclusion), and covariates should describe the state on that date.
+Join the conditions onto your study population, then name the index date
+column in `as_of`:
 
 ```{r, eval = FALSE}
 # cohort: YOUR study population, a data frame you build yourself - one row
@@ -173,68 +515,154 @@ cohort_with_conditions <- dplyr::left_join(cohort, wide, by = "pnr")
 cohort_with_conditions <- mb_count_conditions(cohort_with_conditions,
                                               as_of = "index_date")
 #> Counting 59 condition column(s): addisons, adhd, alcohol, ...
-# (59 with the default code list; the number follows the conditions you
-# extracted, e.g. 63 with mb_codelist(subgroups = TRUE).)
+# (59 if every default condition has at least one person in long; wide has
+# a column only for conditions somebody met.)
+
+# The same date for everyone: name the condition columns, because with a
+# fixed date index_date is an ordinary date column and would be counted.
+mb_count_conditions(cohort_with_conditions, as_of = "2015-01-01",
+                    conditions = setdiff(names(wide), "pnr"))
 ```
 
-`cohort_with_conditions` is just a name for the joined table: your cohort
-plus one onset-date column per condition. `wide` alone would not do, because
-it only holds people with at least one condition. The function adds `n_conditions` and
-`multimorbid`. Three things to know:
+**Produces:** `cohort_with_conditions`: your cohort, one onset-date column
+per condition, and two new columns, `n_conditions` and `multimorbid`
+(`TRUE` from 2 conditions). Made up, with person `d` who has no conditions:
+
+| pnr | index_date | diabetes | dyslipidemia | heart_failure | n_conditions | multimorbid |
+|---|---|---|---|---|---|---|
+| a | 2011-01-01 | 2009-04-02 | NA | NA | 1 | FALSE |
+| b | 2015-01-01 | NA | NA | 2014-02-01 | 1 | FALSE |
+| c | 2016-01-01 | NA | 2013-05-01 | NA | 1 | FALSE |
+| d | 2016-01-01 | NA | NA | NA | 0 | FALSE |
+
+Things to know:
 
 - **Before, not on.** By default only conditions that started *before* the
   index date count. A diagnosis made on the index date is often the reason
   the person is in the cohort, not a condition they already had. Use
   `include_same_day = TRUE` to count it as well.
-- **Which columns count.** Date columns are counted as conditions, except
-  the `as_of` column. The message lists them: check that no other date
-  column (an entry or death date, say) is among them, or name the
-  conditions yourself with `conditions = c("diabetes", "ihd", ...)`.
+- **Which columns count.** Without `conditions =`, every `Date` column is
+  counted, except the `as_of` column. The message lists them, and a warning
+  names any that is not a condition key in the bundled lists (an entry or
+  death date, say). If it is not a condition, name the conditions with
+  `conditions =`; if it is a condition key of your own, naming it silences
+  the warning.
+- **`as_of`** is a column name, a `Date`, or a `"YYYY-MM-DD"` string. A
+  number (`2015`) is an error, because R would read it as a day count from
+  1970. A single string that is neither a column nor a date is an error
+  naming the columns. A date-time is taken in its own time zone.
+- **0/1 columns.** Columns you name in `conditions =` may also hold 0/1,
+  `TRUE`/`FALSE` or counts: above 0 or `TRUE` counts, and 0, `FALSE` and
+  `NA` do not. Such columns have no date, so they cannot be combined with
+  `as_of` (an error says so). Text or factor columns are an error. Before
+  2026-10-18 every 0 in such a column was counted as a condition (read as
+  the date 1970-01-01).
+- **Wide input only.** Given `long` (one row per person-condition), the
+  function stops and tells you to call `mb_to_wide()` first.
 - **0/1 covariates.** `indicators = TRUE` replaces each onset date with 1
   (present before the index date) or 0, ready for a regression model.
+- **data.table.** A data.table goes in and comes back as one.
 
-Medication-only studies (no diagnosis half) can load one outdir directly:
+### What the count is
+
+`mb_count_conditions()` gives an **ever-after** count: once a condition's
+rule is met, it counts at every later date, with no recovery. Prior's
+algorithm instead lets some conditions lapse. In his Stata, most
+diagnosis-defined conditions are kept for ever (hypertension, IHD, diabetes
+and dementia, for example). Dyslipidaemia, thyroid disorder, anaemia,
+migraine, neuropathy, mood/anxiety, alcohol, substance abuse and
+anorexia/bulimia diagnoses count for two years. Cancer counts for five years
+in his Web Table 1, but for ever in his Stata. Every medication criterion
+counts for one year.
+
+So for most diagnosis-defined conditions the two approaches agree. For
+conditions defined by medication, and for the windowed ones, an ever-after
+count is higher than Prior's at the same date, and the gap grows with
+follow-up. State which you report. For a count that only uses records from
+a recent window, see *Point-in-time prevalence*.
+
+### A cohort only
+
+Pass `ids = cohort$pnr` to any extractor to extract only those people. The
+restriction runs as a join inside DuckDB. The ids must be the same type as
+the register's id column (text and numbers do not mix; an error says so),
+and an empty `ids` is an error rather than a run that finds nobody.
+
+### Medication-only studies
+
+A study with no diagnosis half can load one outdir directly:
 
 ```{r, eval = FALSE}
 # Skips *_all_events.rds automatically if any are present
 long_rx_only <- mb_load_conditions("data/rx")
 ```
 
+## Medication rules in brief
+
+Medication conditions usually need more than one dispensing. The code list
+carries `min_prescriptions` and `window_days` on its ATC rows (in the bundled
+lists 2 within 365 days, and 4 within 365 days for pain). Same-day
+dispensings are de-duplicated by default (`dedupe_same_day = TRUE`). Leaving
+`window_days` blank means any distance apart. An ATC row with no
+`min_prescriptions` counts from one dispensing, and loading such a list gives
+a warning naming the condition, because one fill makes almost everyone a
+case.
+
+Settings that change counts:
+
+- **`from` / `to`** - inclusive. On LMDB, `from` is required; prefer
+  `from = as.Date("1997-01-01")`: until 1996, children's prescriptions were
+  often recorded under the mother's CPR number (Pottegard et al. 2016). LMDB
+  itself begins in 1995. `to` is optional; omit it to leave the upper end
+  open. Write them as a `Date` or a `"YYYY-MM-DD"` string. A bare year
+  (`1997` or `"1997"`) is refused, because R reads the number 1997 as a day
+  count from 1970 (1975-06-21).
+- **`dedupe_same_day`** - default `TRUE`.
+- **`window_days` / `min_prescriptions`** - from the code list.
+
+What the date and code columns must hold is in *Register columns: names,
+codes and dates*.
+
 ## Batch vs sequential detail
 
 Prefer **batch** (`mb_extract_medication_batch`) for medication onset: one SQL
 pass, low RAM, same onset `.rds` shape as sequential.
 
-Switch to **sequential** (`mb_extract_medication`) when:
+| | `mb_extract_medication_batch` (prefer) | `mb_extract_medication` (sequential) |
+|---|---|---|
+| How it runs | One SQL pass over the register | Loops conditions one by one |
+| RAM | Low - DuckDB returns onsets only | Higher if you keep events |
+| Input | DuckDB lazy table or data frame | Also an Arrow dataset |
+| Onset `.rds` | Same shape | Same shape |
+| Raw events | No | Yes, with `keep_events = TRUE` |
+| Checkpoints | Per rule-batch (coarser) | Per condition (finer resume) |
+
+Switch to **sequential** when:
 
 1. you want the raw matching rows for debugging (`keep_events = TRUE`), or
 2. you want one-condition disk checkpoints / resume on an awkward cohort or
-   year range.
+   year range, or
+3. your LMDB is an Arrow dataset.
 
 **Why both exist.** Batch never materialises matching dispensings in R; it asks
-DuckDB for the onset only. That is the right default for onset studies and
-for point-in-time prevalence (re-run it with `from` / `to` set to the window).
+DuckDB for the onset only. On DST, a heavy `collect()` can force the session
+to close, so batch is the right default for onset studies and for
+point-in-time prevalence (re-run it with `from` / `to` set to the window).
 Sequential walks conditions (with an optional short `atc2` prefilter), and with
 `keep_events = TRUE` it also writes `<condition>_all_events.rds` beside the
-onset file. Those side files are for inspection. Merge / load / wide / count
-stay the same either way because both write the same onset `.rds` shape.
+onset file. Those side files are for inspection, and they cost time and RAM.
+Sequential and batch medication may share one `outdir`. Merge / load / wide /
+count stay the same either way because both write the same onset `.rds`
+shape.
 
-## Medication rules in brief
+## Merge logic (OR / AND)
 
-Medication conditions usually need more than one dispensing. The code list
-carries `min_prescriptions` and `window_days` (often 2 within 365 days).
-Same-day dispensings are de-duplicated by default
-(`dedupe_same_day = TRUE`). Leaving `window_days` as `NA` means any distance
-apart.
-
-Three settings that change counts:
-
-- **`from` / `to`** - inclusive. On LMDB, `from` is required; prefer
-  `from = as.Date("1997-01-01")` because of the mother-CPR recording change
-  (Pottegard et al. 2016; see README). `to` is optional; omit it to leave the
-  upper end open.
-- **`dedupe_same_day`** - default `TRUE`.
-- **`window_days` / `min_prescriptions`** - from the code list.
+`"OR"` (default) takes whichever of diagnosis and medication came first.
+`"AND"` requires both and takes the later date. The `logic` column in the
+code list sets this per condition (epilepsy is AND in the bundled lists).
+`mb_merge_all()` applies that rule across a pair of extract directories.
+`mb_merge_conditions()` does the same for one condition's two in-memory data
+frames (the diagnosis half and the medication half).
 
 ## Point-in-time prevalence
 
@@ -247,23 +675,53 @@ A person in the new onset file met the rule on records inside the window.
 The code list still supplies `min_prescriptions` and `window_days`. A
 dispensing before `from` does not count, including one that would have
 completed a pair whose later half falls inside the window. `onset_date` is
-the first date the rule is met inside the window. This is not Prior's
-spells. One year is 365 days, two years 730, five years 1825. A different
-window is a different extract.
+the first date the rule is met inside the window. `from` and `to` are both
+inclusive, so the year before 1 January 2011 is 2010-01-01 to 2010-12-31.
+One year is 365 days, two years 730, five years 1825. A different window is
+a different extract.
+
+This is not Prior's algorithm either (*What the count is*). Prior keeps most
+diagnosis-defined conditions for ever, gives nine diagnosis conditions two
+years and every medication criterion one year, and has five years for
+cancer in his Web Table 1 but for ever in his Stata.
+
+**Cancer: we recommend ever** for the main analysis, as Prior's Stata
+computed it: take `cancer` from your ever-after extract (no `from`/`to`
+window) rather than from the windowed one. Web Table 1's five years is a
+sensitivity analysis: a separate diagnosis extract for `cancer` with `from`
+five years (1825 days) before your date.
 
 ```{r, eval = FALSE}
-# On DST: lmdb is your LMDB connection.
-# One-year prevalence at 2011-01-01. Hypertension in the bundled list is
-# 2 dispensings within 365 days; from/to do not replace that rule.
-codes <- mb_codelist(conditions = "hypertension")
-
+# On DST: lmdb and lpr from the sections above; codes from step 1.
+# One-year prevalence at 2011-01-01. The rules in codes (for example 2
+# dispensings within 365 days) still apply; from/to do not replace them.
 mb_extract_medication_batch(
   lmdb, codes = codes, outdir = "data/rx_prev_2011",
   from = as.Date("2010-01-01"),
-  to   = as.Date("2011-01-01")
+  to   = as.Date("2010-12-31")
 )
-# Diagnoses: mb_extract_diagnosis() with the same from and to.
+mb_extract_diagnosis(
+  lpr, codes = codes, outdir = "data/dx_prev_2011",
+  from = as.Date("2010-01-01"),
+  to   = as.Date("2010-12-31")
+)
+long_prev_2011 <- mb_merge_all("data/dx_prev_2011", "data/rx_prev_2011",
+                               codes = codes)
 ```
+
+Exclusion rules on a windowed extract need care. `mb_apply_exclusions()`
+takes each excluder's onset from `long`, and in a windowed `long` that is
+the first record inside the window, not the date the excluder began. An IHD
+that began in 2005 but was first recorded in the 2010 window in September
+then looks as if it began in September 2010, so statins from earlier in 2010
+still count. To use the true onsets, pass them as condition keys in
+`excluder_onsets` (columns `pnr`, `code_or_condition` = `"ihd"`,
+`onset_date`, taken from your ever-after extract, with the usual `from`
+and no `to`); the earliest date per person is used. **We recommend the true
+onsets.** A statin dispensed after IHD began is ambiguous whatever window
+the count uses, and with the true onsets a windowed count excludes the same
+people as an ever-after count. The cost is the ever-after extract, which
+most studies have anyway.
 
 ### Trends over calendar years
 
@@ -284,13 +742,14 @@ prevalence <- lapply(2010:2020, function(y) {
   # Records from the calendar year before 1 January y
   from <- as.Date(paste0(y - 1, "-01-01"))
   to   <- as.Date(paste0(y - 1, "-12-31"))
-  dx_dir <- paste0("data/prev/dx_", y)   # a fresh outdir per year
+  dx_dir <- paste0("data/prev/dx_", y)   # a fresh outdir per year and half
   rx_dir <- paste0("data/prev/rx_", y)
 
-  mb_extract_diagnosis(lpr, codes = codes, outdir = dx_dir,
-                       from = from, to = to, verbose = FALSE)
-  mb_extract_medication_batch(lmdb, codes = codes, outdir = rx_dir,
-                              from = from, to = to, verbose = FALSE)
+  dx_sum <- mb_extract_diagnosis(lpr, codes = codes, outdir = dx_dir,
+                                 from = from, to = to, verbose = FALSE)
+  rx_sum <- mb_extract_medication_batch(lmdb, codes = codes, outdir = rx_dir,
+                                        from = from, to = to, verbose = FALSE)
+  stopifnot(!any(dx_sum$status == "error"), !any(rx_sum$status == "error"))
   long <- mb_merge_all(dx_dir, rx_dir, codes = codes, verbose = FALSE)
 
   # Numerator: people in the population on 1 January y who met the condition.
@@ -317,15 +776,6 @@ chronic conditions is diagnoses ever before the date (`from = NULL`, `to` as
 above) and medication in the last year only, since a hospital diagnosis is
 often recorded once while the treatment continues. That is a definition you
 choose, so state it with the numbers.
-
-## Merge logic (OR / AND)
-
-`"OR"` (default) takes whichever of diagnosis and medication came first.
-`"AND"` requires both and takes the later date. An optional `logic` column
-in the code list sets this per condition. `mb_merge_all()` applies that rule
-across a pair of extract directories. `mb_merge_conditions()` does the same
-for one condition's two in-memory data frames (the diagnosis half and the
-medication half).
 
 ## Onset dates as time-varying exposure
 
@@ -368,10 +818,39 @@ coxph(Surv(tstart, tstop, death) ~ n_conditions, data = tv)
 
 A person with diabetes before entry and heart disease two years in gets two
 rows: `n_conditions` 1 from day 0, then 2 from the day heart disease starts.
-A person with no conditions keeps one row with 0. `tmerge()` must be called with the same
-`id` each time, and the first call fixes the follow-up window.
+A person with no conditions keeps one row with 0. `tmerge()` must be called
+with the same `id` each time, and the first call fixes the follow-up window.
 
 Exclusions (below) are applied to `long` before this step, if you use them.
+
+## Register columns: names, codes and dates
+
+What the extractors expect of your registers, and what happens when a column
+does not fit.
+
+- **Column names.** Defaults are LPR `pnr` / `C_DIAG` / `D_INDDTO` and LMDB
+  `pnr` / `atc` / `eksd`. Pass `id_col`, `code_col` and `date_col` when your
+  tables differ. A missing id column is an error that names the half and
+  points to `id_col`.
+- **Codes.** The register code column must be upper case with no dots or
+  spaces, as LPR and LMDB store it (`DE119`, `C09AA01`). The code list may be
+  written either way.
+- **Dates as dates.** The date column should hold dates. A text column must
+  be written `YYYY-MM-DD`; anything else (`01/02/2010`, `20100101`) stops the
+  run with the column name and an `as.Date(format = )` fix. Before
+  2026-10-18 a day-first text date was read as the year 1 and the row
+  silently fell outside the window. The same rule applies to the dates you
+  pass to `mb_apply_exclusions()`.
+- **Date-times.** In a data frame, a date-time column is converted in its
+  own time zone. In a database or Arrow table it stops the run, because the
+  package cannot tell its time zone and a wrong guess moves records to the
+  day before. Convert it yourself first and check a few rows. On DuckDB use
+  the same conversion as the LPR3 query above,
+  `dplyr::mutate(x, eksd = sql("CAST(CAST(eksd AS TIMESTAMP) AS DATE)"))`.
+  Not `as.Date()`: for a column stored with a time zone DuckDB returns `NA`
+  on every row, with no error (the run then stops, because every date is
+  missing). (Corrected in this version; see NEWS.md.) On an Arrow dataset `as.Date(eksd)`
+  works, converting in UTC.
 
 ## Optional: cross-condition exclusion rules
 
@@ -379,11 +858,15 @@ Extraction counts every condition on its own. Some evidence becomes
 ambiguous once another condition is present. A statin started after a heart
 attack is given whatever the lipid level, so it is no longer evidence of
 dyslipidaemia. Rules like that need the whole `long` table, so they run as an
-optional **stage 2**, after `mb_merge_all()`.
+optional **stage 2**, after `mb_merge_all()` (step 4) and before
+`mb_to_wide()` (step 5).
 
 Nothing is excluded unless you call `mb_apply_exclusions()`. It is not part
-of the five-step workflow in the README, and a count with exclusions is a
-different definition from a count without them. Say which one you report.
+of the main workflow, and a count with exclusions is a different
+definition from a count without them. Say which one you report. The rules
+have been tested on synthetic data only. Coauthor Jie Zhang has agreed to
+the rule set, except the newest rules (E18, E19, H04 to H06 and P05 to
+P11), which no coauthor has reviewed yet.
 
 ### Which rules exist
 
@@ -391,67 +874,128 @@ The rules are a CSV that ships with the package, one row per rule.
 `mb_exclusion_rules()` reads it. You do not write this table yourself.
 
 ```{r}
-# The package supplies the rule table (inst/extdata/exclusion_rules.csv).
+# The package supplies the rule table (extdata/exclusion_rules.csv).
 rules <- mb_exclusion_rules()
 
 # One row per rule:
 #   kind   - person, ambiguous_drug or hierarchy (see below)
-#   target - the condition the rule can remove or narrow
+#   target - the condition(s) the rule can remove or narrow
 #   status - when the rule is applied (see "Choosing rules with status")
 rules[, c("rule_id", "kind", "target", "action", "status")]
 
 # Why each rule exists, and its sources, are in the same table:
-# rules$rationale and rules$sources
+# rules$rationale and rules$sources (the keys are expanded under
+# "Citing the code lists").
 ```
 
 There are three kinds of rule.
 
 - **Person rules (P)** use sex or age. P01 removes `prostate` in women. P03
-  ignores metformin (A10BA02) as evidence of `diabetes` in women under 40,
-  where it is often given for polycystic ovary syndrome. P02 does nothing:
-  C02CA is already excluded from `hypertension` for everyone, so it prints a
-  message and moves on. P04 (pregnancy windows) is not implemented yet and is
-  skipped with a message even if you ask for it.
+  ignores each metformin (A10BA02) dispensing to a woman before her 40th
+  birthday as evidence of diabetes, since at that age it is often given for
+  polycystic ovary syndrome. It is judged per dispensing from `birthdate`:
+  metformin bought at 38 is ignored, metformin bought at 41 still counts.
+  P03 acts on `diabetes` and on `diabetes_type2` when the subgroups are
+  loaded. P05 removes `endometriosis` in men. P06 and P07 ignore COPD
+  diagnoses and dispensings before the 30th birthday, as the Danish
+  register algorithm for COPD does (RUKS 2024). P10 ignores dementia
+  diagnoses before 60 and P11 osteoporosis diagnoses before 50 (the drug
+  routes are not affected). Like P03, these age rules are judged per record
+  from `birthdate`: a record before the birthday is ignored, a later one
+  still counts, and the onset moves to it. P12 works differently, as the
+  RUKS asthma algorithm does: it removes `asthma` only when every asthma
+  diagnosis and every R03 dispensing counted for asthma is dated before the
+  6th birthday. A child with any such record on or after it keeps asthma,
+  with the onset as extracted, which can be before 6. P06, P07 and P12 act
+  only on the `copd` and `asthma` subgroups. P02 (lifting the C02CA
+  exclusion for women) was decided against and is never applied: C02CA
+  stays excluded from `hypertension` for everyone. So were P08 and P09
+  (asthma records before 6 ignored, replaced by P12) and H05 (below).
+
+  *Why P12 and not P08 and P09 (Sara, 2026-12-17).* P08 and P09 ignored
+  asthma records before the 6th birthday. Since `asthma` needs both a
+  diagnosis and R03, that removed asthma from a child whose only hospital
+  asthma contacts were before 6, even with R03 use at 10, which RUKS keeps.
+  P12 follows RUKS: the diagnosis is left out only when there is nothing
+  after the age to support it.
 
 - **Ambiguous-drug rules (E)** ignore the target's dispensings from the day
   the other condition starts, then apply the target's own medication rule
   (for example 2 dispensings within 365 days) again to what is left. The
   diagnosis route is never touched. E01 to E03: statins after IHD,
-  stroke/TIA or PAD do not count towards `dyslipidemia`. E10 to E15:
-  antihypertensives after IHD, heart failure, CKD (diuretics), atrial
-  fibrillation (beta-blockers, verapamil/diltiazem), migraine (prophylactic
-  beta-blockers, candesartan) or liver disease (spironolactone, non-selective
-  beta-blockers) do not count towards `hypertension`. E16: analgesics in the
-  five years after cancer do not count towards `pain`.
+  ischaemic stroke/TIA, or peripheral artery disease (I70, I73 and I74, not
+  the aneurysm codes I71 and I72 that `pad` also holds) do not count towards
+  `dyslipidemia`. E10 to E15: antihypertensives after IHD, heart failure,
+  CKD (diuretics), atrial fibrillation (beta-blockers, verapamil/diltiazem),
+  migraine (prophylactic beta-blockers, candesartan) or liver disease
+  (spironolactone, non-selective beta-blockers) do not count towards
+  `hypertension`. E16: analgesics in the five years after cancer do not
+  count towards `pain`. E17: analgesics after osteoarthritis, back disease,
+  rheumatoid arthritis, spondyloarthritis or connective tissue disease do not
+  count towards `pain`. E18: allopurinol and febuxostat (M04AA) in the 90
+  days after a lymphoid or haematopoietic cancer (C81-C96), when they
+  prevent tumour lysis, do not count towards `gout`. E19: methylphenidate
+  after narcolepsy (G47.4) does not count towards `adhd`.
 
 - **Hierarchy rules (H)** remove the whole target condition for a person.
-  H01 removes `pulmonary` when cystic fibrosis started first. H03 is the
+  H01 removes `pulmonary`, `asthma` and `copd` when cystic fibrosis
+  started first. H03 is the
   whole-condition lipid rule from Prior et al. (2016): no `dyslipidemia`
-  while IHD is present. H02 (distress) is kept for reference only; distress
-  is not in the bundled lists.
+  while IHD is present. H04 removes `neuropathy` when diabetes started first
+  (diabetic polyneuropathy is a complication of diabetes). H04 removes the
+  whole condition, not only G63.2, because `long` keeps only the first date
+  per condition and cannot tell which code it was; it is a sensitivity
+  analysis, never part of the default. H06 removes `anemia` when
+  myelodysplastic syndrome (D46) was recorded first. H02 (distress) is kept
+  for reference only; distress is not in the bundled lists.
 
-H01 targets the `pulmonary` group key. With `subgroups = TRUE` (asthma and
-copd instead of pulmonary) it finds no target and is skipped.
+  H05, which removed `mood_anxiety` when bipolar disorder started first,
+  was rejected (Sara, 2026-12-17). It removed the whole condition, anxiety
+  (F40-F48) included, with no clinical argument for the anxiety part and no
+  published source, and SKS has its own codes for a depressive episode in
+  bipolar disorder (DF313-DF315), so such an episode should not be coded
+  F32-F33 in the first place.
 
 ### Choosing rules with status
 
 Every rule has one `status`. `mb_apply_exclusions()` applies only the rules
-whose status you name in `status =`.
+whose status you name in `status =`. A status that does not exist is an
+error, so a typo cannot silently switch the rules off.
 
-- **`"default"`** (used when you pass nothing): P01 to P03, E01 to E03,
-  E10 to E15, and H01.
+- **`"default"`** (used when you pass nothing): P01, P03, E01 to E03,
+  E10 to E15, H01, P06, P07 and P12. P06, P07 and P12 act only on the
+  `copd` and `asthma` subgroups, so with the default code list
+  (`pulmonary`) they find no target and are skipped.
 
-- **`"prior2016"`**: H03 only, the whole-condition lipid rule as in Prior's
-  algorithm. Use it on its own, instead of `"default"`, when you replicate
-  Prior.
+- **`"prior2016"`**: H03 only, Prior's whole-condition lipid rule. This is
+  **not** a replication of Prior's algorithm. His hypertension pieces are
+  close to E10 to E12, which are default rules here, and they are applied by
+  onset order rather than per spell; his distress composite is not in the
+  package. `status = c("default", "prior2016")` runs the defaults with H03
+  in place of E01: H03 replaces E01, so E01 is then not applied, and a
+  message says so. H03 needs `as_of`; without it H03 cannot run, so E01
+  stays and a warning says so.
 
-- **`"sensitivity"`**: E16 (analgesics after cancer). Add it for a
-  sensitivity analysis, for example `status = c("default", "sensitivity")`.
+- **`"sensitivity"`**: E16 and E17 (analgesics after cancer, or after a
+  musculoskeletal condition), H04 (neuropathy after diabetes), P10
+  (dementia diagnoses before 60) and P11 (osteoporosis diagnoses before
+  50). Add them for a sensitivity analysis, for example
+  `status = c("default", "sensitivity")`.
 
-- **`"option"`**: P04 (pregnancy windows). Not implemented yet; skipped
-  with a message.
+- **`"option"`**: E18, E19, H06 and P05, rules with thin evidence that
+  a study may want.
 
 - **`"dormant"`**: H02. Never applied unless you name `"dormant"`.
+
+- **`"rejected"`**: P02, H05, P08 and P09, kept only so the decisions are
+  on record. They cannot be selected; naming the status is an error.
+
+A rule table of your own, passed as `rules =`, is checked the same way as
+the bundled one: a misspelt `kind`, `action`, `status` or `timing`, a
+duplicated `rule_id`, or a rule with nothing to act on stops with an error
+naming the rule. A condition key that is in no code list and not in your
+data gives a warning. The `target` column may list several keys separated by
+`;`, as P03 and H01 do.
 
 ### What you supply
 
@@ -462,72 +1006,196 @@ from you:
   `source` columns: the drug rules need them to keep the diagnosis route
   while they drop dispensings. A `wide` table also works for person and
   hierarchy rules, but it has no route columns, so drug rules are skipped
-  on it.
+  on it. In a wide table only the `Date` columns are read as conditions:
+  other columns (sex, age, ids) pass through untouched, and the
+  `n_conditions` and `multimorbid` columns are dropped because they would be
+  out of date; recount with `mb_count_conditions()`.
+
+- **`codes`**, the code list you extracted with, in any form `mb_codelist()`
+  accepts (a data frame, a folder or a CSV file). A folder is read with
+  every key in it, subgroups included. The drug rules use it to re-apply
+  each condition's medication rule.
 
 - **`dispensings`**, for the ambiguous-drug rules and P03: LMDB rows already
   collected into R as a data frame, with person id, full ATC and dispensing
   date (defaults `pnr`, `atc`, `eksd`; other names via `id_col`, `atc_col`,
-  `date_col`). Without it, every drug rule is skipped with a message and the
-  condition stays exactly as extracted. **A missing input never drops a
-  whole condition.**
+  `date_col`). Collect every code of each target condition, for the same
+  `from` **and** `to` as your extract, and pass those two dates and
+  `dedupe_same_day =` to `mb_apply_exclusions()` with the values you
+  extracted with. Dispensings outside `from`-`to` are then left out, so a
+  rebuilt onset cannot fall outside your window. Without `dispensings`,
+  every drug rule is skipped with a message and the condition stays exactly
+  as extracted. **A missing input never drops a whole condition.**
 
-- **`person`**, for the person rules: one row per person with `pnr` and
-  `sex`. The DST BEF coding `KOEN` works directly (1 = male, 2 = female,
-  as a number or as text), and so do `"M"` / `"F"`, `"male"` / `"female"`
-  and `"mand"` / `"kvinde"`. Any other value gives a warning, so a coding
-  the package does not know cannot silently switch the rules off. A
-  missing sex is treated as unknown, never as female. P03 also
-  needs age, either an `age_at_dispensing` column or a `birthdate` column
-  (age is then taken at the person's first dispensing in `dispensings`).
-  Without `person`, P01 and P03 are skipped with a message.
+- **`diagnoses`**, for the age rules on diagnoses (P06, P10, P11) and for
+  P12, which also needs `dispensings`: LPR
+  rows collected into R, one row per diagnosis, with person id, code and
+  date (defaults `pnr`, `C_DIAG`, `D_INDDTO`, as in `mb_extract_diagnosis()`;
+  other names via `id_col`, `dx_code_col`, `dx_date_col`). `long` keeps only
+  the first diagnosis date, which cannot tell whether a person was also
+  diagnosed after the age, so these rules need the rows. Collect every code
+  of each target condition with the same `from`, `to` and `diag_types` as
+  your extract. They are checked like the dispensings: rebuilt from them,
+  the first diagnosis must be the `icd_date` in `long`, and their number
+  must equal `n_icd`; a person who fails is left unchanged, with a
+  warning. Without `diagnoses` these rules are skipped with a message.
+
+- **`person`**, for the person rules: **one row per person** with `pnr` and
+  `sex`, and `birthdate` for P03. The DST BEF coding `KOEN` works directly
+  (1 = male, 2 = female, as a number or as text), and so do `"M"` / `"F"`,
+  `"male"` / `"female"` and `"mand"` / `"kvinde"`. Any other value gives a
+  warning, so a coding the package does not know cannot silently switch the
+  rules off. A missing sex is treated as unknown, never as female or male.
+  An `age_at_dispensing` column is not used (it holds one age per person,
+  not one per dispensing) and gives a warning. Without `person`, P01, P03,
+  P05 and the age rules P06 to P11 are skipped with a message; without
+  `birthdate`, P03 and P06 to P11 are. Duplicated ids are
+  not checked: a person with one female row among several is treated as
+  female, so de-duplicate BEF first (recipe below).
 
 - **`excluder_onsets`**, for excluders that are ICD codes rather than
   condition keys: one row per person and code, with columns `pnr`,
   `code_or_condition` and `onset_date` (the first date of that code). E02
-  needs it for the stroke/TIA codes (I63, I64, I69.3, I69.4, G45 except
-  G45.4; haemorrhagic stroke is left out on purpose). H01 uses the
-  `cystic_fibrosis` key when it is in `long`, and `excluder_onsets` with E84
-  otherwise. Without it, those rules are skipped with a message.
+  needs the stroke/TIA codes (I63, I64, I69.3, I69.4, G45 except G45.4;
+  haemorrhagic stroke is left out on purpose), E03 needs I70, I73 and I74,
+  and H01 needs E84 when `cystic_fibrosis` is not in `long`. Codes may be
+  written as LPR has them (`DI634`) or without the D, with or without a dot.
+  Without `excluder_onsets`, E02, E03 and (without `cystic_fibrosis`) H01
+  are skipped with a message. The option rules need it too: E18 needs the
+  haematological cancers C81-C96, E19 narcolepsy (G47.4), and H06
+  myelodysplastic syndrome (D46).
+
+- **`as_of`**, for H03 and H02 only: one date for everyone, as a `Date` or a
+  `"YYYY-MM-DD"` string. A number or an impossible date is refused, and a
+  date-time is converted in its own time zone.
 
 On DST, collect only the dispensings the rules can use, for the people who
-have a target condition. Not executed here:
+have a target condition. Not executed here. (Corrected in this version;
+see NEWS.md.)
 
 ```{r, eval = FALSE}
-# On DST: lmdb is your lazy LMDB table, long is from mb_merge_all() and
+# On DST: lmdb and lpr are your lazy tables, long is from mb_merge_all() and
 # codes is the code list you extracted with. The package does NOT collect
 # LMDB for you: a full collect can close a DST session.
 
+# 0. The window of YOUR extract. to = NULL there means no upper bound: then
+#    drop the eksd <= study_to filter below and leave to = NULL.
+study_from <- as.Date("1997-01-01")
+study_to   <- as.Date("2018-12-31")
+
 # 1. Conditions that have drug rules, and the ATC codes of those conditions
-targets      <- c("dyslipidemia", "hypertension", "diabetes", "pain")
-target_atc   <- codes$code[codes$condition %in% targets & codes$vocab_id == "ATC"]
-atc3         <- unique(substr(target_atc, 1, 3))  # coarse filter; the package
-                                                  # matches the exact codes
+#    (copd and asthma only matter if you loaded those subgroups; add gout or
+#    adhd if you select the option rules E18 or E19)
+targets    <- c("dyslipidemia", "hypertension", "diabetes", "diabetes_type2",
+                "pain", "copd", "asthma")
+target_atc <- codes$code[codes$condition %in% targets & codes$vocab_id == "ATC"]
+atc3       <- unique(substr(target_atc, 1, 3))  # coarse filter; the package
+                                                # matches the exact codes
 
 # 2. People who have at least one of those conditions
 target_people <- data.frame(pnr = unique(long$pnr[long$condition %in% targets]))
 
-# 3. Their dispensings of those drugs, from the same `from` as your extract.
-#    copy = TRUE sends the id list into DuckDB, so the filter runs there.
+# 3. Their dispensings of those drugs, for the same from AND to as your
+#    extract. copy = TRUE sends the id list into DuckDB, so the filter runs
+#    there.
 my_dispensings <- lmdb %>%
-  filter(eksd >= as.Date("1997-01-01"), substr(atc, 1, 3) %in% atc3) %>%
+  filter(eksd >= study_from, eksd <= study_to, substr(atc, 1, 3) %in% atc3) %>%
   semi_join(target_people, by = "pnr", copy = TRUE) %>%
   select(pnr, atc, eksd) %>%
   collect()
 
-# 4. Sex from YOUR population table (BEF). KOEN can be passed as it is:
-#    the package reads 1 = male and 2 = female (check your codebook). Any
-#    other code gives a warning naming the column and example values.
-my_persons <- data.frame(pnr = bef$pnr, sex = bef$koen)
+# 4. Sex and birth date from YOUR population table (BEF), one row per
+#    person. BEF is often stacked by year: take one year per person (the
+#    most recent, say), and collect() it into R first if it is a lazy table.
+#    KOEN can be passed as it is: the package reads 1 = male and 2 = female
+#    (check your codebook). FOED_DAG is the birth date, needed for P03.
+my_persons <- unique(data.frame(pnr = bef$pnr, sex = bef$koen,
+                                birthdate = as.Date(bef$foed_dag)))
+stopifnot(!anyDuplicated(my_persons$pnr))   # one row per person
 
-long_excl <- mb_apply_exclusions(long, dispensings = my_dispensings,
-                                 person = my_persons, codes = codes)
+# 5. First date per person of each ICD-only excluder code, from LPR:
+#    stroke/TIA for E02 (G45.4 left out); for E03 atherosclerosis I70,
+#    I73 without Raynaud's I73.0, and limb-artery embolism I74.3-I74.5;
+#    E84 for H01. For the option rules, add C81-C96 (E18), G474 (E19) and
+#    D46 (H06). H01 targets pulmonary, asthma and copd; pulmonary has no
+#    drug rule, so its people are added here: restricted to target_people
+#    alone, E84 would never reach H01 for them.
+excluder_codes <- c("I63", "I64", "I693", "I694",
+                    "G450", "G451", "G452", "G453", "G458", "G459",
+                    "I70", "I731", "I738", "I739", "I743", "I744", "I745",
+                    "E84")
+excluder_pattern <- paste0("^D?(", paste(excluder_codes, collapse = "|"), ")")
+rule_people <- data.frame(
+  pnr = unique(long$pnr[long$condition %in%
+                          c(targets, "pulmonary", "asthma", "copd")]))
+my_excluder_onsets <- lpr %>%
+  filter(grepl(excluder_pattern, C_DIAG)) %>%
+  semi_join(rule_people, by = "pnr", copy = TRUE) %>%
+  group_by(pnr, code_or_condition = C_DIAG) %>%
+  summarise(onset_date = min(D_INDDTO, na.rm = TRUE), .groups = "drop") %>%
+  collect()
+
+# 6. The diagnosis rows the age rules need (P06 copd, P12 asthma, and with
+#    status "sensitivity" P10 dementia and P11 osteoporosis): every code of
+#    those conditions, for their people, with the same from, to and
+#    diag_types as your diagnosis extract.
+dx_targets <- c("copd", "asthma", "dementia", "osteoporosis")
+dx_codes   <- codes$code[codes$condition %in% dx_targets &
+                           codes$vocab_id == "ICD10" & !codes$exclude]
+dx_pattern <- paste0("^D?(", paste(unique(dx_codes), collapse = "|"), ")")
+dx_people  <- data.frame(pnr = unique(long$pnr[long$condition %in% dx_targets]))
+# If your extract used diag_types, add the same filter on C_DIAGTYPE here.
+my_diagnoses <- lpr %>%
+  filter(D_INDDTO >= study_from, D_INDDTO <= study_to,
+         grepl(dx_pattern, C_DIAG)) %>%
+  semi_join(dx_people, by = "pnr", copy = TRUE) %>%
+  select(pnr, C_DIAG, D_INDDTO) %>%
+  collect()
+
+long_excl <- mb_apply_exclusions(long,
+                                 dispensings     = my_dispensings,
+                                 diagnoses       = my_diagnoses,
+                                 person          = my_persons,
+                                 excluder_onsets = my_excluder_onsets,
+                                 codes           = codes,
+                                 from            = study_from,
+                                 to              = study_to,
+                                 dedupe_same_day = TRUE)  # as in your extract
+
+# Then carry on from step 5 with long_excl in place of long:
+# wide <- mb_to_wide(long_excl)
 ```
 
 ### Order and timing
 
-Rules run in a fixed order: **person, then drug, then hierarchy**. Each
-excluder condition is used as extracted; it is not first reduced by other
-rules.
+Rules run in a fixed order: **person rules that remove a whole condition
+(P01, P05), then P12, then every drug rule (E rules, P03, P07), then
+every age rule on diagnoses (P06, P10, P11), then hierarchy rules**. Each
+excluder is read from `long` as you passed it in, never after another rule
+has reduced it.
+
+**Drug rules on one target add up.** All selected drug rules on the same
+target are applied together: a dispensing is ignored if any of them ignores
+it, and the medication route is worked out once from what is left. A person
+with both IHD and atrial fibrillation loses the dispensings E10 ignores and
+those E13 ignores. The result does not depend on the order of the rules.
+
+**A drug rule only moves the medication onset later, or removes it.** It
+never creates a route and never moves an onset earlier. A route that was
+complete before the excluder started is left exactly as it is. For a
+condition whose `logic` is AND, both routes stay required: losing the
+medication route removes the row.
+
+**Your dispensings must match the extract.** Before changing a person's
+route, the function checks two things: rebuilt from all the `dispensings`
+you supplied, the route gives back the `rx_date` in `long`; and, when `long`
+has the `n_rx` column that `mb_merge_all()` gives it, the number of
+dispensings equals `n_rx`. People who fail either check are left unchanged,
+and a warning says how many there are. The second check is what catches
+dispensings that are missing or extra after `rx_date` (fewer codes, another
+`to`, another `dedupe_same_day`). (Corrected in this version; see NEWS.md.) A hand-built `long` without `n_rx` gets only the first check, so
+there you must collect every code of the target, for exactly the extract's
+`from` and `to`.
 
 Timing is set per rule in the CSV, not by an argument:
 
@@ -535,7 +1203,7 @@ Timing is set per rule in the CSV, not by an argument:
   only when the excluder started on or before the target's onset. A drug
   rule ignores only dispensings on or after the excluder's onset. A
   condition that started before the excluder is **never removed
-  retroactively**: there is no `ever_ever` mode.
+  retroactively**.
 
 - **`as_of`** (H03 and H02): both conditions must have started on or before
   the date you pass in `as_of =`, one date for everyone. Which came first
@@ -593,6 +1261,56 @@ person_bef <- data.frame(pnr = c("a", "b"), sex = c(1, 2))
 mb_apply_exclusions(long, person = person_bef, codes = codes, quiet = TRUE)  # b removed
 ```
 
+**Person rule per dispensing (P03).** Woman w, born 1980-03-15, bought
+metformin at 37 and 38, and twice at 41. Her medication route for diabetes
+first qualified on 2018-06-01. P03 ignores the two fills before her 40th
+birthday, so her onset moves to the second fill after it:
+
+```{r}
+long <- data.frame(
+  pnr = "w", condition = "diabetes",
+  onset_date = as.Date("2018-06-01"),
+  icd_date = as.Date(NA), rx_date = as.Date("2018-06-01"),
+  source = "medication"
+)
+dispensings <- data.frame(
+  pnr = "w", atc = "A10BA02",                     # metformin
+  eksd = as.Date(c("2018-01-10", "2018-06-01", "2021-05-01", "2021-08-01"))
+)
+person <- data.frame(pnr = "w", sex = 2, birthdate = as.Date("1980-03-15"))
+
+mb_apply_exclusions(long, dispensings = dispensings, person = person,
+                    codes = codes, quiet = TRUE)  # onset now 2021-08-01
+```
+
+**Age rule on diagnoses (P06).** With the `copd` subgroup loaded, COPD
+diagnoses before the 30th birthday are ignored. Person j, born 1980-01-01,
+was first coded with COPD at 25 and again at 35, so the onset moves to the
+second record. Person k was coded only at 25 and loses COPD. The diagnosis
+rows come in through `diagnoses`, written as LPR has them:
+
+```{r}
+codes_sub <- mb_codelist(subgroups = c("asthma", "copd"))
+
+long <- data.frame(
+  pnr = c("j", "k"), condition = "copd",
+  onset_date = as.Date("2005-01-01"),
+  icd_date = as.Date("2005-01-01"), rx_date = as.Date(NA),
+  source = "diagnosis"
+)
+# diagnoses: YOUR LPR rows, collected into R
+diagnoses <- data.frame(
+  pnr      = c("j", "j", "k"),
+  C_DIAG   = c("DJ449", "DJ441", "DJ449"),
+  D_INDDTO = as.Date(c("2005-01-01", "2015-06-01", "2005-01-01"))
+)
+person <- data.frame(pnr = c("j", "k"), sex = 1,
+                     birthdate = as.Date("1980-01-01"))
+
+mb_apply_exclusions(long, diagnoses = diagnoses, person = person,
+                    codes = codes_sub, quiet = TRUE)  # j from 2015, k gone
+```
+
 **Ambiguous drug (E01).** Three people with IHD from 2010-01-01 and statin
 dispensings. Person d's two statins are before IHD and still count. Person
 e's are after IHD and are ignored, and e has no lipid diagnosis, so
@@ -632,7 +1350,8 @@ mb_apply_exclusions(long, dispensings = dispensings, codes = codes,
 ```
 
 **ICD-only excluder (E02).** Ischaemic stroke is not a condition key of its
-own in the rule, so its first date comes in through `excluder_onsets`:
+own in the rule, so its first date comes in through `excluder_onsets`, here
+written as LPR stores it:
 
 ```{r}
 long <- data.frame(
@@ -647,9 +1366,9 @@ dispensings <- data.frame(
 )
 
 # excluder_onsets: YOUR first date per person of the excluder ICD code
-# (here I63.4, cerebral infarction, from LPR)
+# (here DI634, cerebral infarction, as LPR has it)
 excluder_onsets <- data.frame(
-  pnr = "g", code_or_condition = "I634", onset_date = as.Date("2012-01-15")
+  pnr = "g", code_or_condition = "DI634", onset_date = as.Date("2012-01-15")
 )
 
 # Both statins are after the stroke, so g's dyslipidemia is removed.
@@ -658,7 +1377,7 @@ mb_apply_exclusions(long, dispensings = dispensings,
                     codes = codes, quiet = TRUE)
 ```
 
-**Prior replication (H03).** The `as_of` rule removes dyslipidaemia when
+**Prior's lipid rule (H03).** The `as_of` rule removes dyslipidaemia when
 both it and IHD started on or before the date. Without `as_of` it is
 skipped:
 
@@ -669,7 +1388,8 @@ long <- data.frame(
   onset_date = as.Date(c("2010-01-01", "2012-01-01"))
 )
 
-# No as_of: H03 is skipped with a message (no ever_ever fallback).
+# No as_of: H03 is skipped with a message; it never falls back to
+# "at any time".
 mb_apply_exclusions(long, status = "prior2016", codes = codes)
 
 # IHD present by 2015-01-01: dyslipidemia removed.
@@ -681,14 +1401,14 @@ mb_apply_exclusions(long, status = "prior2016", as_of = "2011-01-01",
                     codes = codes, quiet = TRUE)
 ```
 
-After exclusions, carry on with `mb_to_wide()` and `mb_count_conditions()`
-as in the README.
+After exclusions, carry on from step 5 (`mb_to_wide()`, then
+`mb_count_conditions()`).
 
 ## Groups and subgroups
 
-A few conditions come at two levels. The **group** is the Prior-level key
-used in a multimorbidity count. A **subgroup** is a thinner list for studies
-that need the split:
+A few conditions come at two levels. The **group** is the default key, at
+the level Prior counted. A **subgroup** is a thinner list for studies that
+need the split:
 
 - `diabetes` (group): `diabetes_type1`, `diabetes_type2` (subgroups)
 
@@ -699,7 +1419,11 @@ that need the split:
 
 - `connective_tissue` (group): `rheumatoid_arthritis` (subgroup, M05/M06 only)
 
-Every other bundled key, `adhd` included, is a group with no subgroups.
+- `mood_anxiety` (group): `depression` (F32-F33) and `anxiety` (F40-F41)
+  (subgroups), Prior's subcategories, which Anders Prior asked for (added
+  2026-12-17)
+
+Every other bundled key is a group with no subgroups.
 
 There are only two levels, and the rule is simple: **count a group or its
 subgroups, never both.** A person with E11 and A10B dispensings would
@@ -707,91 +1431,162 @@ otherwise be one person with "diabetes" and "diabetes_type2", two conditions
 for one disease. So `mb_codelist()` loads groups only by default, and you
 opt in to subgroups with `subgroups =`.
 
-Which key is a group and which is a subgroup is written down in
-`inst/extdata/condition_groups.csv` (read it with `mb_condition_groups()`).
-The columns that matter here are `level` (`group` or `subgroup`),
-`subgroup_of` (the group a subgroup belongs to) and `replaces_group`
-(`TRUE` when loading the subgroup takes the group out). Rows in that table
-whose CSV does not exist yet (status `planned`) are ignored. The coarse
-labels in the `group` column (heart, gut, musculoskeletal, neurology,
-congenital) are labels for tables and figures only; they change nothing in
-what is loaded.
+**Pulmonary is ATC R03 only.** The `pulmonary` group is 2 or more R03
+dispensings within 365 days, with no diagnosis arm. That follows Prior's
+published main category (Web Table 1) and his Stata. It departs from Anders
+Prior's written comments for this package (16 September 2026), which
+recommended including the asthma and COPD diagnoses in the main category as
+well; whether to keep the default is an open question for the authors. (Corrected in this version; see NEWS.md.) To add the J40-J46 arm to the group, see the recipe below.
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# 1. Default load: groups only
-# The 59 group-level keys. diabetes, pulmonary, thyroid and
-# connective_tissue are in; diabetes_type1, diabetes_type2, asthma, copd,
-# hypothyroidism, hyperthyroidism and rheumatoid_arthritis are NOT. This is
-# what a multimorbidity count wants.
-# ------------------------------------------------------------------
+**The asthma and copd subgroups need R03 AND a diagnosis**, as Prior's Stata
+defines his subcategories: `asthma` is 2 or more R03 dispensings within 365
+days and an asthma diagnosis (J45-J46), `copd` the same with a COPD
+diagnosis (J40-J44). The onset is the later of the two dates. So everyone in
+a subgroup is also in the R03-only group, and one acute J45 contact without
+inhalers makes no case. A person with both diagnoses is in both subgroups,
+and an R03 user with neither diagnosis is in neither. (Until 2026-11-21 the
+subgroups were OR lists: a diagnosis alone, or one of a few
+disease-specific drugs alone, was enough.)
+
+**Load all of a group's subgroups, or none.** Loading one subgroup that
+replaces its group, for example `subgroups = "hyperthyroidism"`, takes
+`thyroid` out without bringing in `hypothyroidism`. People with only
+hypothyroidism are then in no condition, and `mb_codelist()` warns.
+
+Which key is a group and which is a subgroup is written down in the bundled
+`condition_groups.csv` (read it with `mb_condition_groups()`). The columns
+that matter here are `level` (`group` or `subgroup`), `subgroup_of` (the
+group a subgroup belongs to) and `replaces_group` (`TRUE` when loading the
+subgroup takes the group out). Rows in that table whose CSV does not exist
+yet (status `planned`) are ignored. The coarse labels in the `group` column
+(heart, gut, musculoskeletal, neurology, congenital) are labels for tables
+and figures only; they change nothing in what is loaded.
+
+**Default load: groups only.** The group-level keys, as in step 1:
+`diabetes`, `pulmonary`, `thyroid` and `connective_tissue` are in, their
+subgroups are not. This is what a multimorbidity count wants.
+
+```{r}
 codes <- mb_codelist()
-"diabetes" %in% codes$condition         # TRUE
-"diabetes_type2" %in% codes$condition   # FALSE
+"diabetes" %in% codes$condition         # the group is loaded
+"diabetes_type2" %in% codes$condition   # its subgroup is not
 
 # Which keys are groups and which are subgroups (and what replaces what)?
-mb_condition_groups()
+groups <- mb_condition_groups()
+groups[groups$level == "subgroup",
+       c("condition", "subgroup_of", "replaces_group")]
 ```
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# 2. subgroups = TRUE: every subgroup instead of its group
-#   diabetes          -> diabetes_type1 + diabetes_type2  (diabetes gone)
-#   pulmonary         -> asthma + copd                    (pulmonary gone)
-#   thyroid           -> hypothyroidism + hyperthyroidism (thyroid gone)
-#   connective_tissue -> stays, but M05/M06 move to rheumatoid_arthritis
-# 63 keys in all. Nobody is counted twice for the same disease.
-# ------------------------------------------------------------------
-codes <- mb_codelist(subgroups = TRUE)
-c("diabetes", "pulmonary", "thyroid") %in% codes$condition  # FALSE FALSE FALSE
-"connective_tissue" %in% codes$condition                     # TRUE
+**`subgroups = TRUE`: every subgroup instead of its group.** `diabetes`,
+`pulmonary` and `thyroid` are replaced by their subgroups;
+`connective_tissue` stays, but M05/M06 move to `rheumatoid_arthritis`;
+`mood_anxiety` stays, but F32-F33 move to `depression` and F40-F41 to
+`anxiety`. Nobody is counted twice for the same disease.
+
+```{r}
+codes_sub <- mb_codelist(subgroups = TRUE)
+length(unique(codes_sub$condition))
+c("diabetes", "pulmonary", "thyroid") %in% codes_sub$condition
+"connective_tissue" %in% codes_sub$condition
 ```
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# 3. Only the diabetes split
-# Name the subgroups you want. diabetes is replaced by its two types;
-# every other group stays exactly as in the default load.
-# ------------------------------------------------------------------
-codes <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
+**Only one split.** Name the subgroups you want; every other group stays
+exactly as in the default load.
+
+```{r}
+# diabetes is replaced by its two types
+codes_dm <- mb_codelist(subgroups = c("diabetes_type1", "diabetes_type2"))
+"diabetes" %in% codes_dm$condition
 
 # The same for thyroid: hypothyroidism and hyperthyroidism replace thyroid.
-codes <- mb_codelist(subgroups = c("hypothyroidism", "hyperthyroidism"))
+codes_thy <- mb_codelist(subgroups = c("hypothyroidism", "hyperthyroidism"))
+"thyroid" %in% codes_thy$condition
 
 # A type 1 study only: load that one key and nothing else.
-t1 <- mb_codelist(conditions = "diabetes_type1")
+codes_t1 <- mb_codelist(conditions = "diabetes_type1")
+unique(codes_t1$condition)
 
 # Naming a group AND its subgroup in conditions = is caught: the group is
 # dropped with a message, so the two are never counted together.
-mb_codelist(conditions = c("diabetes", "diabetes_type2"))
-#> mb_codelist: dropped 'diabetes' because its subgroup(s) diabetes_type2
-#> are loaded. Count the group or its subgroups, never both.
+codes_both <- mb_codelist(conditions = c("diabetes", "diabetes_type2"))
+unique(codes_both$condition)
 ```
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# 4. The rheumatoid arthritis case
-# rheumatoid_arthritis does NOT replace connective_tissue: lupus (M32),
-# systemic sclerosis (M34), sarcoidosis (D86) and the rest still belong
-# there. Only M05/M06 move out. The connective_tissue CSV marks those two
-# rows with overlap = rheumatoid_arthritis, so they are dropped from
-# connective_tissue exactly when rheumatoid_arthritis is loaded.
-# ------------------------------------------------------------------
-codes <- mb_codelist(subgroups = "rheumatoid_arthritis")
-codes$code[codes$condition == "connective_tissue"]     # no M05, no M06
-codes$code[codes$condition == "rheumatoid_arthritis"]  # M05, M06
+**The rheumatoid arthritis case.** `rheumatoid_arthritis` does not replace
+`connective_tissue`: lupus (M32), systemic sclerosis (M34), sarcoidosis
+(D86) and the rest still belong there. Only M05/M06 move out. The
+`connective_tissue` CSV marks those two rows with
+`overlap = rheumatoid_arthritis`, so they are dropped from
+`connective_tissue` exactly when `rheumatoid_arthritis` is loaded.
+
+```{r}
+codes_ra <- mb_codelist(subgroups = "rheumatoid_arthritis")
+c("M05", "M06") %in% codes_ra$code[codes_ra$condition == "connective_tissue"]
+codes_ra$code[codes_ra$condition == "rheumatoid_arthritis"]
 ```
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# 5. Your own folder of CSVs
-# A folder without condition_groups.csv has no groups and no subgroups:
-# every CSV in it is loaded, with no error. If you do split a condition
-# in your own lists, either load only the level you want with
-# conditions = , or add a condition_groups.csv next to your CSVs.
-# ------------------------------------------------------------------
-my_codes <- mb_codelist("path/to/my_codelists/")
+**Depression and anxiety work the same way.** They do not replace
+`mood_anxiety`, which keeps F34 (persistent mood disorders) and F42-F48
+(obsessive-compulsive, stress-related, dissociative, somatoform and other
+neurotic disorders). F32-F33 and F40-F41 carry `overlap = depression` and
+`overlap = anxiety` in `mood_anxiety.csv`, so they move out only when the
+subgroup is loaded. Load one without the other and the other's codes stay
+in `mood_anxiety`.
+
+```{r}
+codes_ma <- mb_codelist(subgroups = c("depression", "anxiety"))
+codes_ma$code[codes_ma$condition == "mood_anxiety"]
 ```
+
+**Your own folder of CSVs.** A folder without `condition_groups.csv` has no
+groups and no subgroups: every CSV in it is loaded. If that loads a group
+together with a subgroup that would replace it (`diabetes` with
+`diabetes_type2`, say), `mb_codelist()` warns and shows the `file.copy()`
+line that adds the bundled groups table. Either load only the level you want
+with `conditions =`, or keep a `condition_groups.csv` next to your CSVs
+(*Editing the code lists*).
+
+### Adding the J40-J46 diagnosis arm to pulmonary
+
+The bundled list does not count a hospital diagnosis J40-J46 as chronic
+pulmonary disease; the arm is an opt-in, because J40 is largely acute
+bronchitis, and under ever-after onset one such contact makes a person
+a pulmonary case for life. To add the arm, copy the bundled lists **together
+with `condition_groups.csv`** into a folder of your own and add seven ICD-10
+rows to `pulmonary.csv`. Without the groups table, every CSV in the folder
+loads, so asthma, copd and pulmonary would all be counted together.
+
+```{r, eval = FALSE}
+my_dir <- "my_codelists"
+dir.create(my_dir)
+
+# The bundled lists, and the groups table that sits one level above them
+bundled <- system.file("extdata", "codelists", package = "regmorbidity")
+file.copy(list.files(bundled, full.names = TRUE), my_dir)
+file.copy(system.file("extdata", "condition_groups.csv",
+                      package = "regmorbidity"), my_dir)
+
+# Seven ICD-10 rows, J40 to J46, copied from the first R03 row and edited.
+# min_prescriptions and window_days are read from ATC rows only, so they
+# are left blank on the diagnosis rows.
+pulm    <- read.csv(file.path(my_dir, "pulmonary.csv"), colClasses = "character")
+icd_arm <- pulm[rep(1, 7), ]
+icd_arm$vocab_id          <- "ICD10"
+icd_arm$code              <- paste0("J", 40:46)
+icd_arm$min_prescriptions <- ""
+icd_arm$window_days       <- ""
+icd_arm$note   <- "Opt-in ICD arm J40-J46 (vignette recipe)"
+icd_arm$source <- "Prior2026; Prigge2025"
+write.csv(rbind(pulm, icd_arm), file.path(my_dir, "pulmonary.csv"),
+          row.names = FALSE, na = "")
+
+codes <- mb_codelist(my_dir)
+codes$code[codes$condition == "pulmonary"]  # R03A-R03D and J40-J46
+```
+
+Anders Prior's own COPD subcategory also names J47 (bronchiectasis) and J96
+(respiratory failure); add them the same way if you want his full arm. The
+bundled `copd` subgroup leaves them out, as Prigge et al. do.
 
 **What a code list cannot express.** The subgroups are plain prefix lists.
 Some published rules need person-level logic that a CSV row cannot hold.
@@ -820,83 +1615,100 @@ Classifier) instead of the subgroup lists.
 
 ## Codes shared between conditions (overlap)
 
-Some ICD-10 codes are wholly alcohol-attributable and also define an organ
-condition. Counting both in the same multimorbidity run would inflate the
-condition count for one diagnosis:
+Some codes belong to more than one condition. There are two kinds, and the
+package treats them differently:
 
-- K70 alcoholic liver disease (also in `liver`)
-- K86.0 alcohol-induced chronic pancreatitis (also in `chronic_pancreatitis`)
-- G62.1 alcoholic polyneuropathy (covered by `neuropathy` prefix G62)
-- I42.6 alcoholic cardiomyopathy (also in `heart_failure`)
+- **Codes that go to one condition when both are loaded.** Some ICD-10 codes
+  are wholly alcohol-attributable and also define an organ condition.
+  Counting both would make one diagnosis two conditions, so the `overlap`
+  column gives the code to the organ condition when both are loaded:
+  - K70 alcoholic liver disease (also in `liver`)
+  - K86.0 alcohol-induced chronic pancreatitis (also in
+    `chronic_pancreatitis`)
+  - G62.1 alcoholic polyneuropathy (covered by `neuropathy` prefix G62)
+  - I42.6 alcoholic cardiomyopathy (also in `heart_failure`)
 
-The code-list column `overlap` names the partner condition that owns the code
-when both are loaded. Blank means a normal row. Default
-`resolve_overlaps = TRUE` drops the alcohol copy only when that partner is
-among the loaded conditions. This is not the same as `exclude = TRUE`, which
-always removes matching register rows.
+  The same mechanism moves M05/M06 from `connective_tissue` to
+  `rheumatoid_arthritis`, and F32-F33 and F40-F41 from `mood_anxiety` to
+  `depression` and `anxiety`, when those subgroups are loaded (*Groups and
+  subgroups*).
+- **Codes shared on purpose, which count for both.** Hypertensive heart and
+  kidney disease is hypertension, and it is also heart failure or chronic
+  kidney disease. I11.0 and I13.0 count as hypertension and heart failure,
+  I12.0 and I13.1 as hypertension and CKD, and I13.2 as all three. One such
+  diagnosis therefore adds two (or three) to `n_conditions`.
+
+`mb_overlap()` lists every code that can still count for two conditions in
+a loaded list. With the default list it reports only the I11-I13 codes:
+
+```{r}
+mb_overlap(mb_codelist())
+```
+
+The `overlap` column names the partner condition that owns the code when
+both are loaded. Blank means a normal row. Default `resolve_overlaps = TRUE`
+drops the alcohol copy only when that partner is among the loaded
+conditions. This is not the same as `exclude = TRUE`, which always removes
+matching register rows.
+
+**Overlaps are settled by the code list, not by the extractor.** They are
+resolved once, when `mb_codelist()` builds the list, against every condition
+in it. The `conditions =` argument of an extractor only picks conditions out
+of `codes`; it does not resolve again. So with the default
+`codes = mb_codelist()`, which loads liver, these two calls give different
+alcohol definitions:
 
 ```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# Example A: alcohol alone keeps the organ codes
-# Partner set is only "alcohol", so overlap partners are absent and
-# K70 / K860 / G621 / I426 stay on the alcohol list.
-# ------------------------------------------------------------------
+# Alcohol WITHOUT K70 / K860 / G621 / I426: they went to the organ
+# conditions when the full list was built.
+mb_extract_diagnosis(lpr, conditions = "alcohol", outdir = "data/dx_alc")
+
+# Alcohol WITH them: the list is built from alcohol alone.
+mb_extract_diagnosis(lpr, codes = mb_codelist(conditions = "alcohol"),
+                     outdir = "data/dx_alc_full")
+```
+
+This is on purpose: a project that extracts its conditions over several
+calls gets the same definitions as one that extracts them all at once, and
+K70 is never counted under two conditions.
+
+```{r}
+alcohol_codes <- c("K70", "K860", "G621", "I426")
+
+# Alcohol alone: no partner is loaded, so all four stay on alcohol.
 alc <- mb_codelist(conditions = "alcohol")
-# Expected: these four codes are present on alcohol
-# alc$code[alc$code %in% c("K70", "K860", "G621", "I426")]
-# -> K70, K860, G621, I426
-```
+alcohol_codes %in% alc$code
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# Example B: alcohol + liver drops only K70 from alcohol
-# K70 still appears on liver. The other three alcohol overlap rows
-# stay, because their partners were not loaded.
-# ------------------------------------------------------------------
+# Alcohol + liver: only K70 leaves alcohol; it stays on liver. The other
+# three stay on alcohol, because their partners are not loaded.
 both <- mb_codelist(conditions = c("alcohol", "liver"))
-# Expected on alcohol: K860, G621, I426 present; K70 absent
-# both$code[both$condition == "alcohol" &
-#           both$code %in% c("K70", "K860", "G621", "I426")]
-# Expected on liver: K70 still present
-# "K70" %in% both$code[both$condition == "liver"]
-```
+alcohol_codes %in% both$code[both$condition == "alcohol"]
+"K70" %in% both$code[both$condition == "liver"]
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# Example C: full bundled load sends all four to the organ condition
-# mb_codelist() with no conditions= argument loads every group-level key,
-# so liver, chronic_pancreatitis, neuropathy and heart_failure are all
-# present and all four alcohol overlap rows are dropped.
-# ------------------------------------------------------------------
+# The full default load: every partner is loaded, so none of the four is
+# left on alcohol.
 codes <- mb_codelist()
-# Expected: none of the four remain under condition == "alcohol"
-# any(codes$condition == "alcohol" &
-#     codes$code %in% c("K70", "K860", "G621", "I426"))  # FALSE
-# They remain under liver / chronic_pancreatitis / neuropathy / heart_failure
+any(codes$condition == "alcohol" & codes$code %in% alcohol_codes)
 ```
 
+For alcohol-as-exposure studies, keep every alcohol overlap row even when
+the organ conditions are also loaded. A count across those conditions will
+then count the same diagnosis twice:
+
 ```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# Alcohol-as-exposure studies: keep every alcohol overlap row even when
-# the organ conditions are also loaded. Warn: a multimorbidity count
-# will then double-count the same diagnosis as two conditions.
-# ------------------------------------------------------------------
-codes <- mb_codelist(
+codes_alc_exposure <- mb_codelist(
   conditions = c("alcohol", "liver", "chronic_pancreatitis",
                  "neuropathy", "heart_failure"),
   resolve_overlaps = FALSE
 )
 ```
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# Which rows carry a non-blank overlap value?
-# After mb_codelist() / mb_normalize_codelist(), blanks are "" (not NA).
-# subgroups = TRUE also shows the M05/M06 rows of connective_tissue
-# (overlap = rheumatoid_arthritis, see "Groups and subgroups" above).
-# ------------------------------------------------------------------
-codes <- mb_codelist(resolve_overlaps = FALSE, subgroups = TRUE)
-codes[codes$overlap != "", c("condition", "code", "overlap")]
+To see which rows carry an `overlap` value (blank is `""`, not `NA`, once
+`mb_codelist()` has read the list):
+
+```{r}
+codes_all <- mb_codelist(resolve_overlaps = FALSE, subgroups = TRUE)
+codes_all[codes_all$overlap != "", c("condition", "code", "overlap")]
 ```
 
 `exclude` versus `overlap`:
@@ -910,51 +1722,114 @@ codes[codes$overlap != "", c("condition", "code", "overlap")]
   ATC codes are not essential-hypertension markers under the Danish rule, so
   they are always dropped from hypertension matches.
 
-```{r, eval = FALSE}
-# ------------------------------------------------------------------
-# Adding your own overlap row in a custom CSV
-# Put the shared code on the "secondary" condition with overlap set to
-# the key of the condition that should own it when both are loaded.
-# ------------------------------------------------------------------
-# condition,vocab_id,code,exclude,overlap,...
-# alcohol,ICD10,K70,FALSE,liver,...
-#
-# Discover shared codes across the bundled lists:
-mb_overlap()
+`mb_overlap()` takes exclude rows into account: a pair is not reported when
+the covering condition excludes the whole shared code. For example,
+hypertension includes C02C but excludes C02CA, so prostate's C02CA is not
+reported as shared with hypertension.
+
+To add an overlap row to a list of your own, put the shared code on the
+"secondary" condition with `overlap` set to the key of the condition that
+should own it when both are loaded:
+
+```
+condition,vocab_id,code,exclude,overlap,...
+alcohol,ICD10,K70,FALSE,liver,...
 ```
 
-## Advanced: code-list QA and inspect
+## Editing the code lists
 
-These helpers are for checking lists and register columns before a long DST
-run. They are not part of the recommended five-step workflow.
-
-**`mb_check_codes`** - for each code in your list, count how many register rows
-match (prefix match, same as the extractors). Typos, retired codes, or a
-missing ATC chapter otherwise give **silent zeros**.
+The bundled lists are working drafts, and you are expected to revise them.
+Copy them into a folder of your own, edit the CSVs, and pass the folder to
+`mb_codelist()`:
 
 ```{r, eval = FALSE}
-# On DST: lmdb is your LMDB connection.
-# One row per list code, with how many register rows match (prefix).
-codes <- mb_codelist(conditions = "hypertension")
-mb_check_codes(lmdb, codes, code_col = "atc")
+my_dir <- "my_codelists"
+dir.create(my_dir)
+file.copy(list.files(system.file("extdata", "codelists", package = "regmorbidity"),
+                     full.names = TRUE), my_dir)
+# Copy the groups table too, or every subgroup loads next to its group.
+file.copy(system.file("extdata", "condition_groups.csv",
+                      package = "regmorbidity"), my_dir)
+
+codes <- mb_codelist(my_dir)
 ```
 
-A zero here means the extractor would also return empty for that code - fix
-the list (or the register window) before a multi-hour DST run.
+**The columns.** One row per code:
+
+- `condition` - the condition key; `condition_label` and `category` are
+  labels for tables.
+- `vocab_id` - `ATC` or `ICD10`.
+- `code` - a prefix: `E11` matches every code that starts with E11. ICD-10
+  may be written `E11`, `DE11` or `E11.9`. No ranges or wildcards.
+- `exclude` - `TRUE` removes matching register rows from this condition
+  (`L405` under the `L40` prefix, say).
+- `overlap` - the partner condition that takes this code when both are
+  loaded (*Codes shared between conditions (overlap)*).
+- `min_prescriptions`, `window_days` - the medication rule, on ATC rows
+  (*Medication rules in brief*).
+- `logic` - `OR` or `AND`: whether the condition needs a diagnosis or a
+  dispensing, or both. Optional: only `epilepsy.csv` (AND) carries the
+  column, and a missing column or a blank cell means `OR`.
+- `note` - why the code is there, and where the list departs from its
+  source; `source` - the reference key (*Citing the code lists*).
+
+**Editing in Excel.** Excel with Danish settings saves CSV files with `;`
+between columns. `mb_codelist()` stops on such a file and prints the
+one-line `read.csv2()` / `write.csv()` fix. Keep codes as text when you
+open a file, so that Excel does not turn a code into a number or a date.
+
+**Checks when a code list loads.** `mb_codelist()` stops, naming the file
+and line, when a list has:
+
+- an ICD-10 range or wildcard (`I10-I13`, `E10*`); list each prefix on its
+  own row instead;
+- an `exclude` cell that is not TRUE, FALSE or blank (`yes`/`no`, `1`/`0`
+  are also read), or a `min_prescriptions` / `window_days` cell that is not
+  a whole number;
+- a row with no condition key, or with a code but no `vocab_id`;
+- two different `min_prescriptions`, `window_days` or `logic` values within
+  one condition, or the same row twice;
+- exclude rows that cover every include code of a vocabulary, so that the
+  condition could never match anything.
+
+It warns when one code is written in both Danish and WHO form (`DE10` and
+`E10`), and when an include row is redundant under a shorter prefix of the
+same vocabulary. In a one-condition file, a blank `condition` cell is
+filled with the condition the rest of the file names, with a message. An
+ATC condition with no `min_prescriptions` gives a warning (see *Medication
+rules in brief*). A well-shaped code that does not exist (`E10.x`) still
+loads; only `mb_check_codes()` shows that it matches nothing (*Check the
+code lists against your registers*).
+
+## Other checks on code lists and registers
+
+**`mb_lookup`** - which conditions claim a code? Each code is looked up in
+one vocabulary only, told apart by its shape: `C02CA01` is an ATC code,
+`DE119` an ICD-10 code. ATC chapter C (heart) and ICD-10 chapter C (cancer)
+share letters, so this matters. A three-character code such as `C09` is read
+as ICD-10; pass `vocab = "ATC"` to read every query as ATC.
 
 ```{r, eval = FALSE}
-mb_lookup("C02CA01")          # which conditions claim this code?
-mb_overlap(vocab = "ATC")     # codes shared between conditions
+mb_lookup("C02CA01")       # hypertension (C02C, and its C02CA exclude row)
+                           # and prostate (C02CA); not cancer
+mb_lookup("DE119")         # diabetes
+mb_overlap(vocab = "ATC")  # ATC codes shared between conditions
 ```
 
-**`mb_inspect_code_lengths`** - reports string lengths of code columns in the
-*register* sample (e.g. whether `atc2` is 3 characters). Use before sequential
-medication extract / prefilter debugging. This is **not** for reviewing the
-code list; that is `mb_check_codes`.
+**`mb_inspect_code_lengths`** - reports string lengths of code columns in a
+*register* sample (for example whether `atc2` holds 3 characters). Use it
+before a sequential medication extract. It is **not** for reviewing the
+code list; that is `mb_check_codes()`.
 
-Why it exists: the sequential path can push a coarse filter on `atc2` with
-`prefilter_len = 3`. If `atc2` is not 3 characters (or is missing), that
-prefilter silently matches nothing.
+Why it exists: the sequential extractor can push a coarse filter on `atc2`
+down to the database, with `prefilter_len = 3`. If `atc2` holds a different
+number of characters than `prefilter_len`, that prefilter silently matches
+nothing. If the column does not exist, the extractor says so (with
+`verbose = TRUE`, the default) and matches on `atc` directly. An earlier
+version of this vignette said a missing `atc2` also matched nothing; that
+was wrong. Note that `mb_inspect_code_lengths()` leaves out a requested
+column that does not exist without saying so: if `atc2` is missing from its
+output, it is missing from the register.
 
 ```{r, eval = FALSE}
 # On DST: lmdb is your LMDB connection.
@@ -963,31 +1838,77 @@ mb_inspect_code_lengths(lmdb, cols = c("atc", "atc2"))
 
 ### Short failure modes
 
-- **Wrong colnames** - defaults are LPR `pnr` / `C_DIAG` / `D_INDDTO` and LMDB
-  `pnr` / `atc` / `eksd`. Pass `id_col`, `code_col`, and `date_col` when your
-  tables differ.
+- **Wrong column names** - pass `id_col`, `code_col` and `date_col` (*Register
+  columns: names, codes and dates*).
+- **Codes in another format** - the register code column must be upper case
+  with no dots or spaces, as LPR and LMDB store it.
+- **Text dates** - write them `YYYY-MM-DD`, or convert with
+  `as.Date(format = )`.
 - **Silent zeros** - codes that never match the register look like "nobody has
-  this condition". Run `mb_check_codes` first.
+  this condition". Run `mb_check_codes()` first.
 - **Empty extract** - possible and valid when no rows qualify in the window;
   also the symptom of a bad code, bad date window, or wrong column name.
 - **Dirty `outdir`** - do not reuse a folder of old `.rds` blindly; resume
-  skips existing files.
+  skips existing files. One folder per half: a run stops if its `outdir`
+  holds the other half's results.
+- **A failed condition** - check `status` in the extract summary before you
+  merge (see *Checking a run*).
+- **A count or prevalence from `wide` alone** - it leaves out everyone with
+  no condition. Join onto your study population first (step 6).
 
 ## Citing the code lists
+
+To cite the package itself (a methods paper is in preparation):
+
+```{r}
+citation("regmorbidity")
+```
 
 Every row of a bundled code list has a `source` column saying where that code
 comes from. Several keys are separated by `; `. `regmorbidity` marks a choice
 made for this package with no published source behind it. To list the sources
 behind the codes you actually used:
 
-```{r, eval = FALSE}
-codes <- mb_codelist(conditions = c("diabetes", "osteoporosis"))
-unique(unlist(strsplit(codes$source, "; ")))
+```{r}
+codes_cite <- mb_codelist(conditions = c("diabetes", "osteoporosis"))
+unique(unlist(strsplit(codes_cite$source, "; ")))
 ```
 
 The bundled lists start from Prior et al. (2016). Codes added or removed since
-then carry the key of the source that supports the change. Cite the sources
-your study used:
+then carry the key of the source that supports the change, and the row's
+`note` says when a list departs from its source. Departures from the
+published sources worth knowing, most of them because one contact (or two
+dispensings) makes a case for life:
+
+- `back_disease` leaves out M53 and M54: symptom codes used at acute
+  contacts (Koster-Rasmussen et al. include them).
+- `autism` adds F84.8 and F84.9: Danish register practice (Prigge et al.
+  leave them out).
+- `neuropathy` is the polyneuropathies G60-G64. It leaves out the
+  single-nerve lesions G56.1-G59, often from pressure or injury and often
+  transient (Prigge et al. include them; Prior has G50-G64).
+- `dyslipidemia` leaves out bile acid sequestrants (C10AC), used mainly for
+  bile acid diarrhoea (Prior counts all of C10).
+- `hypertension` leaves out finerenone (C03DA05), authorised for chronic
+  kidney disease and heart failure, as it leaves out sacubitril/valsartan
+  (C09DX04).
+- `anemia` is diagnoses only, as in Prior's Web Table 1. His Stata code also
+  counts antianaemic drugs (B03), which are often given without chronic
+  anaemia.
+- `heart_failure` includes three cardiomyopathies (I42.0, I42.6, I42.7),
+  which RUKS counts as heart failure (Prior has I50 only).
+- `dementia` counts G31.8 itself and Lewy body dementia (DG318E) but not
+  the other Danish subcodes of G31.8 (Alpers' disease, cortical
+  degeneration, subacute necrotising encephalopathy, Leigh's disease), as
+  in RUKS. It keeps all of G31.0, where RUKS has only Pick's disease.
+- `congenital_other` leaves out laryngomalacia (Danish DQ318G, DQ318H) and
+  congenital laryngeal stridor (DQ314), minor anomalies in EUROCAT's sense.
+  The WHO code for laryngomalacia, Q31.5, is not used in Danish SKS.
+- `asthma` and `copd` (opt-in subgroups) need R03 AND a diagnosis, as in
+  Prior's Stata; Anders Prior's comments for this package describe them by
+  diagnosis codes only.
+
+Cite the sources your study used:
 
 - **Prior2016**: Prior A, Fenger-Gron M, Larsen KK, et al. The association
   between perceived stress and mortality among people with multimorbidity: a
@@ -1001,7 +1922,7 @@ your study used:
   <https://github.com/rprigge-uoe/mltc-codelists>.
 - **RUKS2024**: Sundhedsdatastyrelsen. *Algoritmer for Udvalgte Kroniske
   Sygdomme og Svaere Psykiske Lidelser (RUKS)*, version 7.0, 29 November 2024. No DOI.
-  <https://www.esundhed.dk/-/media/Files/Publikationer/Emner/Operationer-og-diagnoser/Udvalgte-kroniske-sygdomme-svaere-psykiske-lidelser/Algoritmer-for-Udvalgte-Kroniske-Sygdomme-og-svre-psykiske-lidelser.ashx>.
+  <https://cdn.sundhedsdatastyrelsen.dk/sundhedsdatastyrelsen/Media/638941202130289791/Algoritmer%20for%20Udvalgte%20Kroniske%20Sygdomme%20og%20Sv%C3%A6re%20Psykiske%20Lidelser%20(RUKS)%202024.pdf>.
 - **OSDC2025**: Brodbaek SK, Isaksen AA, Johnston LW. *osdc: Open Source
   Diabetes Classifier for Danish Registers*. 2025.
   <https://github.com/steno-aarhus/osdc>. Validated in Isaksen AA, Sandbaek A,
@@ -1010,6 +1931,23 @@ your study used:
 - **Hvidberg2016**: Hvidberg MF, Johnsen SP, Glumer C, et al. Catalog of 199
   register-based definitions of chronic conditions. *Scand J Public Health*
   2016;44(5):462-79. [doi:10.1177/1403494816641553](https://doi.org/10.1177/1403494816641553).
+- **Hvidberg2020**: Hvidberg MF, Johnsen SP, Davidsen M, Ehlers L. A
+  nationwide study of prevalence rates and characteristics of 199 chronic
+  conditions in Denmark. *PharmacoEconomics Open* 2020;4(2):361-80.
+  [doi:10.1007/s41669-019-0167-7](https://doi.org/10.1007/s41669-019-0167-7).
+- **Willadsen2018**: Willadsen TG, Siersma V, Nicolaisdottir DR,
+  Koster-Rasmussen R, Jarbol DE, Reventlow S, Mercer SW, de Fine Olivarius
+  N. Multimorbidity and mortality: a 15-year longitudinal registry-based
+  nationwide Danish population study. *J Comorb* 2018;8(1):2235042X18804063.
+  [doi:10.1177/2235042X18804063](https://doi.org/10.1177/2235042X18804063)
+  (Supplementary material 1: hypothyroidism E03, hyperthyroidism E05). Used
+  for the thyroid subgroups.
+- **iPSYCH2018**: Pedersen CB, Bybjerg-Grauholm J, Pedersen MG, et al. The
+  iPSYCH2012 case-cohort sample: new directions for unravelling genetic and
+  environmental architectures of severe mental disorders. *Mol Psychiatry*
+  2018;23(1):6-14.
+  [doi:10.1038/mp.2017.196](https://doi.org/10.1038/mp.2017.196). Table 1
+  defines autism as F84.0, F84.1, F84.5, F84.8 or F84.9.
 - **Olesen2011**: Olesen JB, Lip GYH, Hansen ML, et al. Validation of risk
   stratification schemes for predicting stroke and thromboembolism in patients
   with atrial fibrillation: nationwide cohort study. *BMJ* 2011;342:d124.
@@ -1020,13 +1958,18 @@ your study used:
 - **DHOS2020**: Dansk Hovedpine Selskab. Referenceprogram: Diagnostik og
   behandling af hovedpinesygdomme og ansigtssmerter. 2020. No DOI.
   <https://dhos.dk/wp-content/uploads/2020/06/2932-Referenceprogram_2020_final_web-24.06.20.pdf>.
+- **pro.medicin**: pro.medicin.dk, the Danish drug catalogue for health
+  professionals. No DOI. <https://pro.medicin.dk/>.
+- **Intuniv**: European Medicines Agency. Intuniv (guanfacine), EPAR. No
+  DOI. <https://www.ema.europa.eu/en/medicines/human/EPAR/intuniv>.
+- **Paxneury**: Paxneury (guanfacine), product entry in pro.medicin.dk. No
+  DOI. <https://pro.medicin.dk/>.
 - **EMA-Entresto**: European Medicines Agency. Entresto (sacubitril/valsartan),
   EPAR. No DOI. <https://www.ema.europa.eu/en/medicines/human/EPAR/entresto>.
+- **EMA-Kerendia**: European Medicines Agency. Kerendia (finerenone), EPAR. No
+  DOI. <https://www.ema.europa.eu/en/medicines/human/EPAR/kerendia>.
 - **EMA-Lyrica**: European Medicines Agency. Lyrica (pregabalin), EPAR. No DOI.
   <https://www.ema.europa.eu/en/medicines/human/EPAR/lyrica>.
-- **regmorbidity**: a decision made for this package. The reason is in the
-  row's `note` column.
-
 - **EMA-Suliqua**: European Medicines Agency. Suliqua (insulin glargine /
   lixisenatide), EPAR and SmPC. No DOI.
   <https://www.ema.europa.eu/en/medicines/human/EPAR/suliqua>.
@@ -1049,14 +1992,74 @@ your study used:
   ATC/DDD Index. No DOI. <https://atcddd.fhi.no/atc_ddd_index/>. All ATC
   codes were checked against it on 2026-10-02; the insulin + GLP-1
   combinations A10AE54, A10AE56 and A10AE57 again on 2026-10-06.
+- **regmorbidity**: a decision of the package authors, with no published
+  source behind it. The reason is given in the row itself: the `note` column
+  of a code list, or the `rationale` column of `mb_exclusion_rules()`.
+
+### Sources of the exclusion rules
+
+The `sources` column of `mb_exclusion_rules()` uses the keys above
+(Prior2016, Prigge2025, RUKS2024, OSDC2025, Hvidberg2016, pro.medicin,
+DCS-htn, DHOS2020, regmorbidity) and the ones below. Sundboll2016 is not in
+`sources` but is cited in the `rationale` of E01. Some rationales end with
+"Research proposal N02" or similar: that is the number of the proposal in
+the package authors' own review of candidate rules, kept so each rule can
+be traced to it. It is not a published source, and the rationale says
+everything the rule rests on.
+
+- **Baveno7**: de Franchis R, Bosch J, Garcia-Tsao G, Reiberger T, Ripoll C;
+  Baveno VII Faculty. Baveno VII: renewing consensus in portal hypertension.
+  *J Hepatol* 2022;76(4):959-74.
+  [doi:10.1016/j.jhep.2021.12.022](https://doi.org/10.1016/j.jhep.2021.12.022).
+- **DCS-af**: Dansk Cardiologisk Selskab. National behandlingsvejledning,
+  kapitel Atrieflimren. No DOI. <https://nbv.cardio.dk/kapitel/af/>.
+- **DCS-chf**: Dansk Cardiologisk Selskab. National behandlingsvejledning,
+  kapitel Kronisk hjertesvigt. No DOI. <https://nbv.cardio.dk/kapitel/chf/>.
+- **DCS-ihs**: Dansk Cardiologisk Selskab. National behandlingsvejledning,
+  kapitel 3 Kronisk koronart syndrom. No DOI.
+  <https://nbv.cardio.dk/kapitel/ihs/>.
+- **DCS-lipid**: Dansk Cardiologisk Selskab. National behandlingsvejledning,
+  kapitel 28 Dyslipidaemi. No DOI.
+  <https://nbv.cardio.dk/kapitel/dyslipidaemi/>.
+- **DCS-pad**: Dansk Cardiologisk Selskab. National behandlingsvejledning,
+  kapitel Perifer arteriesygdom. No DOI. <https://nbv.cardio.dk/kapitel/pad/>.
+- **DSGH2022**: Dansk Selskab for Gastroenterologi og Hepatologi. Behandling
+  af patienter med levercirrose i ambulant regi. 2022. No DOI.
+  <https://dsgh.dk/wp-content/uploads/2022/08/Ambulant-cirrose-guideline-2022.pdf>.
+- **EASL2018**: European Association for the Study of the Liver. EASL
+  Clinical Practice Guidelines for the management of patients with
+  decompensated cirrhosis. *J Hepatol* 2018;69(2):406-60.
+  [doi:10.1016/j.jhep.2018.03.024](https://doi.org/10.1016/j.jhep.2018.03.024).
+- **Isaksen2023**: Isaksen AA, Sandbaek A, Bjerg L. Validation of
+  register-based diabetes classifiers in Danish data. *Clin Epidemiol*
+  2023;15:569-81.
+  [doi:10.2147/CLEP.S407019](https://doi.org/10.2147/CLEP.S407019).
+- **Kildemoes2012-HP**: Wallach Kildemoes H, Vass M, Hendriksen C, Andersen
+  M. Statin utilization according to indication and age: a Danish cohort
+  study on changing prescribing and purchasing behaviour. *Health Policy*
+  2012;108(2-3):216-27.
+  [doi:10.1016/j.healthpol.2012.08.008](https://doi.org/10.1016/j.healthpol.2012.08.008).
+- **Sundboll2016**: Sundboll J, Adelborg K, Munch T, Froslev T, Sorensen HT,
+  Botker HE, Schmidt M. Positive predictive value of cardiovascular
+  diagnoses in the Danish National Patient Registry: a validation study.
+  *BMJ Open* 2016;6(11):e012832.
+  [doi:10.1136/bmjopen-2016-012832](https://doi.org/10.1136/bmjopen-2016-012832).
+- **Woolpert2026**: Woolpert KM, Kjaersgaard A, Schapira L, Sorensen HT,
+  Cronin-Fenton D. Opioid use after breast cancer in Denmark: a nationwide
+  study of social and clinical factors. *J Natl Cancer Inst*
+  2026;118(7):1257-65.
+  [doi:10.1093/jnci/djag052](https://doi.org/10.1093/jnci/djag052).
 
 ## Where to read more
 
-- **README** - install, DST path, recommended workflow, core functions, batch
-  vs sequential overview.
-- **`?regmorbidity`** - help for every exported function.
-
-`ASSUMPTIONS_AND_LIMITATIONS.txt`, `DECISIONS.md`, and `METHODS.md` are
-**local working-tree notes** (often gitignored). They are not part of a normal
-GitHub install. If you installed from GitHub, use the README, this vignette,
-and `?help`.
+- **README** - what the package is, install (including on DST), and a first
+  run.
+- **`?regmorbidity`** - package help, with every exported function grouped
+  by step. `?mb_extract_diagnosis` (section *Onset date*) and
+  `?mb_apply_exclusions` hold the details behind this page.
+- **`NEWS.md`** - what earlier versions of the README, this vignette and the
+  help pages said wrongly, and what they say now.
+- **`citation("regmorbidity")`** - how to cite the package itself (see
+  *Citing the code lists* for the sources behind the codes).
+- Problems and questions:
+  <https://github.com/sara-schwartz/regmorbidity/issues>.

@@ -26,6 +26,14 @@ Prefix matching means overlap is not only exact equality: a condition listing
 \code{C02C} captures everything a condition listing \code{C02CA} captures. Both are
 reported.
 }
+\details{
+A pair is not reported when the covering condition's own \code{exclude} rows
+already remove the covered code. The bundled hypertension list includes
+\code{C02C} but excludes \code{C02CA}, so it does not share \code{C02CA} with prostate.
+An exclusion that removes only part of the covered code (hypertension
+excluding \code{C02CA01} against prostate's \code{C02CA}) leaves the pair reported,
+because the rest still counts twice.
+}
 \examples{
 # Codes that count towards more than one condition
 mb_overlap(verbose = FALSE)

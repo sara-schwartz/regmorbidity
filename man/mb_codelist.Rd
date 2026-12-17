@@ -21,8 +21,12 @@ not an authority: revise them for your own study.
 \item a data frame - used as-is (no groups or subgroups are applied).
 \item a path to a \code{.csv} file - one table holding every condition.
 \item a path to a directory - every \code{.csv} in it is read and stacked. Use this
-to keep one file per disease. If a file has no \code{condition} column, the
-file name is used as the condition (\code{hypertension.csv} -> "hypertension").
+to keep one file per disease. If a file has no \code{condition} column, or
+every \code{condition} cell is blank, the file name is used as the condition
+(\code{hypertension.csv} -> "hypertension"). If only some cells are blank,
+they are filled with the one condition the rest of the file names (with
+a message); a file that names two or more conditions and also has blank
+cells is an error, because the blank rows could belong to either.
 A \code{condition_groups.csv} inside the folder, or next to it, is read as
 the groups table (see Details), never as a code list.
 }}
@@ -62,30 +66,62 @@ which always removes matching register rows.}
 unless you are deliberately inspecting a broken list.}
 }
 \value{
-A data frame with the columns described at the top of this file.
+A data frame with one row per code and the columns \code{condition},
+\code{condition_label}, \code{category}, \code{vocab_id}, \code{code}, \code{exclude}, \code{overlap},
+\code{min_prescriptions}, \code{window_days}, \code{logic}, \code{note} and \code{source}.
 }
 \description{
 Load a code list
 }
 \details{
 \strong{Groups and subgroups.} Some conditions exist at two levels. The
-group-level key is the one Prior counted (\code{diabetes}, \code{pulmonary},
-\code{thyroid}, \code{connective_tissue}); the subgroups are finer keys
-(\code{diabetes_type1}, \code{diabetes_type2}, \code{asthma}, \code{copd}, \code{hypothyroidism},
-\code{hyperthyroidism}, \code{rheumatoid_arthritis}). Count the
+group-level key is the default and sits at the level Prior counted
+(\code{diabetes}, \code{pulmonary}, \code{thyroid}, \code{connective_tissue}, \code{mood_anxiety});
+the subgroups are finer keys (\code{diabetes_type1}, \code{diabetes_type2},
+\code{asthma}, \code{copd}, \code{hypothyroidism}, \code{hyperthyroidism},
+\code{rheumatoid_arthritis}, \code{depression}, \code{anxiety}). Count the
 group or its subgroups, never both. Which keys are subgroups is set in
 \code{condition_groups.csv} (bundled: \code{inst/extdata/condition_groups.csv}), with
 columns \code{group}, \code{group_label}, \code{group_type}, \code{condition}, \code{level}
 (\code{group} or \code{subgroup}), \code{subgroup_of}, \code{replaces_group}, \code{status} and
 \code{note}. See \code{\link[=mb_condition_groups]{mb_condition_groups()}}.
 
-\code{rheumatoid_arthritis} is the one subgroup that does not replace its group:
-\code{connective_tissue} stays, and only its M05 and M06 rows move out. That is
-done with the \code{overlap} column (\code{overlap = rheumatoid_arthritis} on those
-two rows), so it happens only when \code{rheumatoid_arthritis} is loaded.
+Three subgroups do not replace their group. With \code{rheumatoid_arthritis},
+\code{connective_tissue} stays and only its M05 and M06 rows move out; with
+\code{depression} (F32-F33) and \code{anxiety} (F40-F41), \code{mood_anxiety} stays and
+keeps F34 and F42-F48. That is done with the \code{overlap} column (for
+example \code{overlap = rheumatoid_arthritis} on the M05 and M06 rows), so it
+happens only when the subgroup is loaded.
 
 A folder of your own CSVs without a \code{condition_groups.csv} loads every
-condition, as before.
+condition, groups and subgroups alike. When that loads a bundled group
+together with a subgroup that replaces it (for example \code{diabetes} with
+\code{diabetes_type1}), a warning names them and shows how to copy the groups
+table into the folder.
+
+\strong{Pulmonary is ATC R03 only by default.} The bundled \code{pulmonary} key is
+Prior's chronic pulmonary disease: two or more R03 (obstructive airway
+drug) dispensings within 365 days, with no diagnosis arm. That follows
+Prior's published main category (Web Table 1) and his Stata (\code{r_lunge} is
+the drug variable alone). It departs from Anders Prior's recommendation
+for this package (16 September 2026): "Include ICD-10 of asthma and COPD
+in the main category as well". Earlier versions of this page said the
+default matched his ruling; it does not. Whether to keep it is an open
+question for the authors. The subgroups \code{asthma} and \code{copd} keep their
+ICD-10 codes (J45-J46 and J40-J44). Adding the J40-J46 diagnoses to
+\code{pulmonary} is a documented option, not the default: copy the bundled
+\code{codelists} folder together with \code{condition_groups.csv} (which sits one
+level up, in \code{extdata}) into one folder of your own, add \code{ICD10} rows for
+J40-J46 to \code{pulmonary.csv}, and pass that folder as \code{x}. Copy the groups
+table too, or every subgroup loads alongside its group. See
+\code{vignette("regmorbidity")}, section "Groups and subgroups".
+
+\strong{Checks on a hand-edited file.} Loading stops, naming the file and row,
+on an \code{exclude} cell that is not TRUE/FALSE/yes/no/1/0/blank, on a
+\code{min_prescriptions} or \code{window_days} that is not a whole number of 1 or
+more, and (through \code{\link[=mb_validate_codelist]{mb_validate_codelist()}}) on an ICD-10 code that is a
+range or a wildcard. An ATC condition with no \code{min_prescriptions} loads as
+one dispensing with no window, with a warning naming it.
 }
 \examples{
 # Default: every group-level condition (59 bundled keys), no subgroups.

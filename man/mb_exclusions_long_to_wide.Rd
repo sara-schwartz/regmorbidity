@@ -2,11 +2,14 @@
 % Please edit documentation in R/exclusions.R
 \name{mb_exclusions_long_to_wide}
 \alias{mb_exclusions_long_to_wide}
-\title{Rebuild wide from filtered long, preserving id order and non-condition cols}
+\title{Put the exclusions back into the wide table the caller passed}
 \usage{
 mb_exclusions_long_to_wide(long, wide_template, id_col)
 }
 \description{
-Rebuild wide from filtered long, preserving id order and non-condition cols
+On a wide table only whole-condition rules can act (there are no route
+columns), so a cell can only be removed, never re-dated: a cell keeps its
+value when its (id, condition) pair survived, and becomes NA otherwise.
+Non-condition columns are not touched.
 }
 \keyword{internal}

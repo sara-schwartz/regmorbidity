@@ -10,4 +10,10 @@ mb_normalize_codelist(df, source_label = "<code list>")
 Everything that makes a hand-edited file usable happens here, so the rest of
 the package can assume one exact shape.
 }
+\details{
+Cells that cannot be read are an error, not a default. Earlier versions
+read an unknown \code{exclude} word ("x", "excl") as FALSE, which turned an
+exclusion into an inclusion, and read "two" or "365 days" as blank, which
+gave one dispensing with no window. Both loaded with "Code list OK".
+}
 \keyword{internal}

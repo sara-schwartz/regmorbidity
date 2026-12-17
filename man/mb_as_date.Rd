@@ -8,6 +8,7 @@ mb_as_date(v, label = "date")
 }
 \description{
 A column that parses to all-NA would otherwise produce zero qualifying users
-and look like a real, empty finding.
+and look like a real, empty finding. A date-time is converted in its own
+time zone, not UTC; see \code{\link[=mb_posix_to_date]{mb_posix_to_date()}}.
 }
 \keyword{internal}

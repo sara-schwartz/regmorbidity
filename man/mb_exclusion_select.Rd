@@ -2,11 +2,23 @@
 % Please edit documentation in R/exclusions.R
 \name{mb_exclusion_select}
 \alias{mb_exclusion_select}
-\title{Filter rule table by status}
+\title{Keep the rules whose status was asked for}
 \usage{
-mb_exclusion_select(rules, status = "default")
+mb_exclusion_select(rules, status = "default", as_of = NULL)
+}
+\arguments{
+\item{as_of}{The \code{as_of} date passed to \code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}}, or NULL.}
+}
+\value{
+list(rules, messages, warnings)
 }
 \description{
-Filter rule table by status
+An unknown status is an error: before 2026-10-18 \code{status = "defualt"}
+selected no rules and said nothing. \code{rejected} rules can never be applied.
+When a selected rule \code{replaces} another selected rule, the replaced one is
+dropped with a message, but only if the replacing rule can run. An \code{as_of}
+rule cannot run without \code{as_of}; before 2026-10-18 H03 still removed E01
+then, so \code{status = c("default", "prior2016")} without \code{as_of} applied
+neither lipid rule. Now the replaced rule stays, with a warning.
 }
 \keyword{internal}

@@ -13,6 +13,12 @@
 #   base, then the first diagnosis per person and condition worked out inside
 #   the database. Only one row per person and condition is collect()ed.
 #
+#   On a lazy table the shared base is saved as a temporary DuckDB table
+#   (compute()) before the branches are built. Without that, dbplyr writes
+#   the base query out again inside every branch, and DuckDB's plan shows
+#   the source (and any LPR joins) read once per condition (EXPLAIN on
+#   synthetic data, 2026-11-20).
+#
 # THE SAME ANSWER AS mb_extract_diagnosis()
 #   Every matching rule is copied from mb_diagnose_one() (R/diagnosis.R): the
 #   loose "D optional" filter on the raw code, the exact match on the code in
@@ -26,7 +32,9 @@
 #   one to use for keep_events or per-condition resume.
 #
 # NOT RUN ON REAL DATA
-#   Tested on synthetic data only. Not yet run on DST.
+#   Tested on synthetic data only. Not yet run on DST, and neither has the
+#   sequential mb_extract_diagnosis(): this is not a new function next to a
+#   validated one, both are unvalidated on real register data.
 #
 # CONTENTS
 #   1. Writing a code in WHO form, in the database
@@ -68,7 +76,9 @@ mb_add_who_code <- function(query) {
 #'
 #' Returns an UNCOLLECTED table with mb_id, condition, first_date, last_date,
 #' onset_code, n_days (days with a matching record) and n_rows (matching
-#' records). The caller collects once and splits by condition.
+#' records). The caller collects once and splits by condition. On a lazy
+#' table, building it already runs the shared base once, into a temporary
+#' table (compute()).
 #' @keywords internal
 mb_diagnosis_batch_query <- function(lpr, codes, conditions, id_col, code_col,
                                      date_col, from, to, diag_types,
@@ -111,6 +121,13 @@ mb_diagnosis_batch_query <- function(lpr, codes, conditions, id_col, code_col,
   base <- mb_add_who_code(base)
   base <- dplyr::filter(base, !is.na(.data$mb_id), !is.na(.data$mb_date),
                         !is.na(.data$mb_norm), .data$mb_norm != "")
+  # Saved once, so each branch reads this table rather than re-running the
+  # source query (see the header). It holds only the four columns above and
+  # the rows some condition could match, but on full LPR that can still be
+  # large: it lives in the DuckDB session, not in R.
+  if (mb_is_lazy(base)) {
+    base <- dplyr::compute(base)
+  }
 
   branches <- lapply(rules, function(r) {
     branch <- dplyr::filter(base, grepl(!!r$raw, .data$mb_raw),
@@ -166,12 +183,19 @@ mb_diagnosis_batch_query <- function(lpr, codes, conditions, id_col, code_col,
 #' Gives the same result as [mb_extract_diagnosis()], but runs all conditions
 #' in ONE query and works out each person's first diagnosis inside the
 #' database, so only one row per person and condition is loaded into R. On a
-#' lazy LPR built by joining the four LPR files, the joins run once instead
-#' of once per condition. See the vignette, section *Building the LPR table
-#' on DST*.
+#' lazy LPR built by joining the four LPR files, the rows any condition could
+#' match are saved once as a temporary DuckDB table, so the joins run once
+#' instead of once per condition. See the vignette, section *Building the LPR
+#' table on DST*.
 #'
-#' **Tested on synthetic data only; not yet run on DST.** An option next to
-#' [mb_extract_diagnosis()], not a replacement.
+#' **Tested on synthetic data only.** Neither this function nor
+#' [mb_extract_diagnosis()] has been run on real register data. An option
+#' next to [mb_extract_diagnosis()], not a replacement.
+#'
+#' The onset date means the same as in [mb_extract_diagnosis()]: the first
+#' matching ICD-10 record in the `from`/`to` window, left-truncated at 1994
+#' (ICD-10) and 1995 (outpatient, emergency and psychiatric records). See the
+#' section "Onset date" there.
 #'
 #' @inheritParams mb_extract_diagnosis
 #' @param lpr The diagnosis register: a lazy DuckDB table (dbplyr), or a
@@ -193,7 +217,8 @@ mb_diagnosis_batch_query <- function(lpr, codes, conditions, id_col, code_col,
 #' @return With `outdir`: a summary data frame, invisibly. Without: a named
 #'   list of per-condition data frames, with the summary attached as an
 #'   attribute. The columns are the same as [mb_extract_diagnosis()]'s, so
-#'   [mb_merge_all()] and [mb_load_conditions()] work on either.
+#'   [mb_merge_all()] and [mb_load_conditions()] work on either. The summary
+#'   counts are defined the same way too (see [mb_extract_diagnosis()]).
 #' @examples
 #' # A tiny made-up diagnosis register (LPR-style column names)
 #' lpr <- data.frame(
@@ -242,6 +267,9 @@ mb_extract_diagnosis_batch <- function(lpr,
 
   from <- mb_as_bound(from, "from")
   to   <- mb_as_bound(to,   "to")
+  mb_check_window(from, to)
+  lpr  <- mb_prepare_date_col(lpr, date_col)
+  mb_check_ids(lpr, id_col, ids)
 
   if (!is.null(outdir) && !dir.exists(outdir)) {
     dir.create(outdir, recursive = TRUE)
@@ -289,11 +317,16 @@ mb_extract_diagnosis_batch <- function(lpr,
       names(out)[1] <- id_col
       rownames(out) <- NULL
 
-      list(data = out, n_rows = as.integer(sum(rows$n_rows)),
+      # n_rows is the sum of n_records, the definition every extractor uses,
+      # so it counts days when dedupe_same_day = TRUE. It used to be the raw
+      # row count here, which made this summary disagree with
+      # mb_extract_diagnosis()'s on identical onset tables.
+      list(data = out, n_rows = as.integer(sum(out$n_records)),
            n_persons_any = nrow(out), n_persons = nrow(out))
     }), batch$conditions)
   }
 
-  run <- mb_run_batches(list(batch), worker, outdir, resume, verbose)
+  run <- mb_run_batches(list(batch), worker, outdir, resume, verbose,
+                        source = "diagnosis")
   mb_finish_run(run, outdir, verbose)
 }

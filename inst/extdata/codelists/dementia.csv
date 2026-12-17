@@ -1,10 +1,14 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
-dementia,Dementia,Mental,ATC,N06D,FALSE,,2,365,dgt_medication.R line 310,Prior2016
-dementia,Dementia,Mental,ICD10,F00,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 NEW skipped)",Prior2016
-dementia,Dementia,Mental,ICD10,F01,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 NEW skipped)",Prior2016
-dementia,Dementia,Mental,ICD10,F02,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 NEW skipped)",Prior2016
-dementia,Dementia,Mental,ICD10,F03,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 NEW skipped)",Prior2016
-dementia,Dementia,Mental,ICD10,F051,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 NEW skipped)",Prior2016
-dementia,Dementia,Mental,ICD10,G30,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 NEW skipped)",Prior2016
-dementia,Dementia,Mental,ICD10,G310,FALSE,,2,365,Circumscribed brain atrophy (frontotemporal / Pick),RUKS2024
-dementia,Dementia,Mental,ICD10,G318,FALSE,,2,365,"Other degenerative diseases of nervous system (incl. Lewy body, DG318E)",RUKS2024
+dementia,Dementia,Mental,ATC,N06D,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 310),Prior2016
+dementia,Dementia,Mental,ICD10,F00,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 itself not taken whole; G310 and G318 added later from RUKS, rows below)",Prior2016
+dementia,Dementia,Mental,ICD10,F01,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 itself not taken whole; G310 and G318 added later from RUKS, rows below)",Prior2016
+dementia,Dementia,Mental,ICD10,F02,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 itself not taken whole; G310 and G318 added later from RUKS, rows below)",Prior2016
+dementia,Dementia,Mental,ICD10,F03,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 itself not taken whole; G310 and G318 added later from RUKS, rows below)",Prior2016
+dementia,Dementia,Mental,ICD10,F051,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 itself not taken whole; G310 and G318 added later from RUKS, rows below)",Prior2016
+dementia,Dementia,Mental,ICD10,G30,FALSE,,2,365,"Prior F00-F03, F051, G30; first-pass 2026-09-28 (G31 itself not taken whole; G310 and G318 added later from RUKS, rows below)",Prior2016
+dementia,Dementia,Mental,ICD10,G310,FALSE,,2,365,"Circumscribed brain atrophy (frontotemporal / Pick): DG310, DG310A progressive isolated aphasia and DG310B Pick's disease. RUKS 2024 (p. 14) lists only G31.0B; the package keeps all of G31.0 because DG310 and DG310A are frontotemporal dementias too, a departure from RUKS (Sara 2026-11-21)",RUKS2024
+dementia,Dementia,Mental,ICD10,G318,FALSE,,2,365,"Other degenerative diseases of nervous system: DG318 itself and DG318E Lewy body dementia. RUKS 2024 (p. 14) lists G31.8 and G31.8E without 'og underkoder', which it writes for F00-F02 and G30; read as DG318 and DG318E only. The other subcodes (DG318A-D) are excluded in the rows below (Sara 2026-11-21)",RUKS2024
+dementia,Dementia,Mental,ICD10,G318A,TRUE,,2,365,"EXCLUDE SKS DG318A Alpers' disease: a mitochondrial disorder of childhood, not dementia. RUKS 2024 counts DG318 and DG318E, not the other DG318 subcodes (Sara 2026-11-21)",RUKS2024; regmorbidity
+dementia,Dementia,Mental,ICD10,G318B,TRUE,,2,365,"EXCLUDE SKS DG318B cortical degeneration of the brain (hjernebarksdegeneration): not named by RUKS; it can be dementia in adults, but follows the RUKS list. RUKS 2024 counts DG318 and DG318E, not the other DG318 subcodes (Sara 2026-11-21)",RUKS2024; regmorbidity
+dementia,Dementia,Mental,ICD10,G318C,TRUE,,2,365,"EXCLUDE SKS DG318C subacute necrotising encephalopathy: a mitochondrial disorder of childhood, not dementia. RUKS 2024 counts DG318 and DG318E, not the other DG318 subcodes (Sara 2026-11-21)",RUKS2024; regmorbidity
+dementia,Dementia,Mental,ICD10,G318D,TRUE,,2,365,"EXCLUDE SKS DG318D Leigh's disease: a mitochondrial disorder of childhood, not dementia. RUKS 2024 counts DG318 and DG318E, not the other DG318 subcodes (Sara 2026-11-21)",RUKS2024; regmorbidity

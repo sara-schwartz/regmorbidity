@@ -1,6 +1,6 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
-diabetes,Diabetes mellitus,Endocrine,ATC,A10A,FALSE,,2,365,dgt_medication.R line 111; Prior A10A,Prior2016
-diabetes,Diabetes mellitus,Endocrine,ATC,A10B,FALSE,,2,365,"Prior A10B whole class, minus the exclude rows below (RUKS 2024, osdc). Metformin for PCOS needs a sex/age rule a code list cannot express",Prior2016
+diabetes,Diabetes mellitus,Endocrine,ATC,A10A,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 111); Prior A10A,Prior2016
+diabetes,Diabetes mellitus,Endocrine,ATC,A10B,FALSE,,2,365,"Prior A10B whole class, minus the exclude rows below (RUKS 2024, osdc). Metformin for PCOS needs a sex/age rule a code list cannot express; exclusion rule P03 (default) in mb_apply_exclusions() applies one: metformin dispensed before a woman's 40th birthday is ignored",Prior2016
 diabetes,Diabetes mellitus,Endocrine,ICD10,E10,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016
 diabetes,Diabetes mellitus,Endocrine,ICD10,E11,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016
 diabetes,Diabetes mellitus,Endocrine,ICD10,E12,FALSE,,2,365,Prior E10-E14; first-pass 2026-09-28,Prior2016

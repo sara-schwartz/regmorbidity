@@ -14,11 +14,14 @@ Description: A general approach to deriving condition indicators, with dates,
     window, and the onset date is the date of the qualifying dispensing.
     Prefer extracting all conditions in one pass (batch for medications);
     a sequential, one-condition-at-a-time path with disk checkpoints is
-    available when the cohort or year range is large or raw events are needed. The code lists distributed with the package take their
+    available when the cohort or year range is large or raw events are
+    needed. The code lists distributed with the package take their
     starting point in those used by Prior and colleagues (2016)
     <doi:10.1093/aje/kwv324>, and users are expected to revise the code lists
     for their own study.
 License: MIT + file LICENSE
+URL: https://github.com/sara-schwartz/regmorbidity
+BugReports: https://github.com/sara-schwartz/regmorbidity/issues
 Encoding: UTF-8
 Depends: R (>= 4.1)
 Imports:
@@ -30,12 +33,13 @@ Imports:
     utils
 Suggests:
     arrow,
-    duckplyr,
     DBI,
     duckdb,
     dbplyr,
     knitr,
-    rmarkdown
+    pkgload,
+    rmarkdown,
+    survival
 VignetteBuilder: knitr
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.3.3

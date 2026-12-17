@@ -29,12 +29,25 @@ databases are not supported, and neither are Arrow datasets (use
 \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}} for those).}
 
 \item{conditions}{Conditions to extract. \code{NULL} = every ICD-10 condition in
-\code{codes}.}
+\code{codes}. This only picks conditions out of \code{codes}; it does not change
+their definitions. Codes shared between conditions (the \code{overlap} column)
+were already settled when \code{codes} was made, against every condition in
+it. So with the default \code{codes = mb_codelist()}, which loads liver,
+\code{conditions = "alcohol"} extracts alcohol WITHOUT K70, because K70 went
+to liver. To count K70 as alcohol, pass
+\code{codes = mb_codelist(conditions = "alcohol")}. This is deliberate: a
+project that extracts its conditions in several calls gets the same
+definitions as one that extracts them all at once, so nothing is counted
+twice. See the vignette section "Codes shared between conditions
+(overlap)".}
 
 \item{codes}{A code list; see \code{\link[=mb_codelist]{mb_codelist()}}.}
 
 \item{outdir}{Directory for one \code{.rds} per condition. \code{NULL} = return the
-results as a named list instead of writing anything.}
+results as a named list instead of writing anything. Use a separate
+\code{outdir} for the medication half: both halves name their files
+\verb{<condition>.rds}. A run stops with an error if \code{outdir} already holds
+medication results.}
 
 \item{resume}{Skip the query when every condition's \code{.rds} already exists
 in \code{outdir}. Coarser than \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}'s resume: if one
@@ -43,12 +56,20 @@ condition is missing, all of them are extracted again.}
 \item{id_col, code_col, date_col}{Column names. \code{code_col} and \code{date_col}
 default to \code{C_DIAG}/\code{D_INDDTO}, the LPR2 names used in \code{streamlineMM.R}
 and DST's own field names, kept as-is. \code{id_col} defaults to lowercase
-\code{pnr}, matching this package's own convention rather than her renamed
-\code{PNR} - see DECISIONS.md.}
+\code{pnr}, matching this package's own convention rather than the uppercase
+\code{PNR} that Jie Zhang's \code{streamlineMM.R} renames it to. The register
+codes in \code{code_col} must be in upper case without dots or spaces, as LPR
+stores them (\code{DE119}, with or without the leading D): the first,
+pushed-down filter matches the column as it is, so \code{de11.9} would be
+dropped. The code list itself may be written either way. \code{date_col}
+should be a \code{Date}; see \code{\link[=mb_extract_medication]{mb_extract_medication()}} for date-time columns.}
 
-\item{from, to}{Inclusive date window on \code{date_col} (Date or \code{NULL}).
-Defaults (\code{NULL}, \code{NULL}) keep the entire register. Applied early,
-before the code filter. Same contract as \code{\link[=mb_extract_medication]{mb_extract_medication()}}.}
+\item{from, to}{Inclusive date window on \code{date_col}: a \code{Date} such as
+\code{as.Date("1994-01-01")}, a \code{"YYYY-MM-DD"} string, or \code{NULL}. A bare year
+is refused. Defaults (\code{NULL}, \code{NULL}) keep the entire register. Applied
+early, before the code filter. Same contract as
+\code{\link[=mb_extract_medication]{mb_extract_medication()}}. See the section "Onset date" for why \code{from}
+matters even though it is optional here.}
 
 \item{diag_types}{Diagnosis types to keep, e.g. \code{c("A", "B")} for action
 and secondary diagnoses. \code{NULL} (default) keeps every type. Applied in the
@@ -76,19 +97,27 @@ join rather than a literal list - see \code{\link[=mb_restrict_ids]{mb_restrict_
 With \code{outdir}: a summary data frame, invisibly. Without: a named
 list of per-condition data frames, with the summary attached as an
 attribute. The columns are the same as \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}'s, so
-\code{\link[=mb_merge_all]{mb_merge_all()}} and \code{\link[=mb_load_conditions]{mb_load_conditions()}} work on either.
+\code{\link[=mb_merge_all]{mb_merge_all()}} and \code{\link[=mb_load_conditions]{mb_load_conditions()}} work on either. The summary
+counts are defined the same way too (see \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}).
 }
 \description{
 Gives the same result as \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}, but runs all conditions
 in ONE query and works out each person's first diagnosis inside the
 database, so only one row per person and condition is loaded into R. On a
-lazy LPR built by joining the four LPR files, the joins run once instead
-of once per condition. See the vignette, section \emph{Building the LPR table
-on DST}.
+lazy LPR built by joining the four LPR files, the rows any condition could
+match are saved once as a temporary DuckDB table, so the joins run once
+instead of once per condition. See the vignette, section \emph{Building the LPR
+table on DST}.
 }
 \details{
-\strong{Tested on synthetic data only; not yet run on DST.} An option next to
-\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}, not a replacement.
+\strong{Tested on synthetic data only.} Neither this function nor
+\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}} has been run on real register data. An option
+next to \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}, not a replacement.
+
+The onset date means the same as in \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}: the first
+matching ICD-10 record in the \code{from}/\code{to} window, left-truncated at 1994
+(ICD-10) and 1995 (outpatient, emergency and psychiatric records). See the
+section "Onset date" there.
 
 Differences from \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}}:
 \itemize{

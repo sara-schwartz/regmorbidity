@@ -16,8 +16,8 @@ needs to, and does nothing extra for a plain data frame.
 }
 \details{
 Filtering by a known cohort BEFORE the code filter, rather than after, is
-the pattern used by other DST projects reading the same registers (see
-DECISIONS.md 7.5): it is a second, independent lever on the RAM problem,
-unrelated to whether a rule's window function pushes down.
+the pattern used by other DST projects reading the same registers: it is a
+second, independent lever on the RAM problem, unrelated to whether a rule's
+window function pushes down.
 }
 \keyword{internal}

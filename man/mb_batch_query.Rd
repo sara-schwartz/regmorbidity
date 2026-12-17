@@ -29,7 +29,10 @@ from/to are applied here, upstream of every branch, before the window
 function runs - not as a filter on the computed onset afterward. A
 pre-window dispensing can be the earlier half of a qualifying pair whose
 LATER half falls inside the window; filtering post hoc would keep that
-pair wrongly (2026-09-26 DST session, the bipolar anomaly - TODO.txt
-section 5).
+pair wrongly (the "bipolar anomaly" seen in the 2026-09-26 DST session).
+
+Rows with no person id or no date are dropped here, as the sequential
+path drops them in mb_flag_users_impl(). Kept, they would be grouped into
+one NA "person" who could meet the rule and be counted.
 }
 \keyword{internal}

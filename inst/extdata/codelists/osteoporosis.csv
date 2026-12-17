@@ -1,6 +1,6 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
-osteoporosis,Osteoporosis,Musculoskeletal,ATC,M05B,FALSE,,2,365,dgt_medication.R line 203,Prior2016
-osteoporosis,Osteoporosis,Musculoskeletal,ATC,G03XC01,FALSE,,2,365,dgt_medication.R line 203,Prior2016
+osteoporosis,Osteoporosis,Musculoskeletal,ATC,M05B,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 203),Prior2016
+osteoporosis,Osteoporosis,Musculoskeletal,ATC,G03XC01,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 203),Prior2016
 osteoporosis,Osteoporosis,Musculoskeletal,ATC,H05AA02,FALSE,,2,365,teriparatide; narrowed from Prior H05AA because H05AA03 and H05AA05 now treat hypoparathyroidism (RUKS keeps H05AA03 only as Preotact),Prior2016; RUKS2024
 osteoporosis,Osteoporosis,Musculoskeletal,ICD10,M80,FALSE,,2,365,Prior M80-M82; first-pass 2026-09-28,Prior2016
 osteoporosis,Osteoporosis,Musculoskeletal,ICD10,M81,FALSE,,2,365,Prior M80-M82; first-pass 2026-09-28,Prior2016

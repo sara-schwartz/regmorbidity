@@ -1,6 +1,6 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
-pain,Painful condition,Musculoskeletal,ATC,N02A,FALSE,,4,365,dgt_medication.R line 221; Prior four fills/year,Prior2016
-pain,Painful condition,Musculoskeletal,ATC,N02BA51,FALSE,,4,365,dgt_medication.R line 221,Prior2016
-pain,Painful condition,Musculoskeletal,ATC,N02BE,FALSE,,4,365,dgt_medication.R line 221,Prior2016
-pain,Painful condition,Musculoskeletal,ATC,M01A,FALSE,,4,365,dgt_medication.R line 221,Prior2016
-pain,Painful condition,Musculoskeletal,ATC,M02A,FALSE,,4,365,dgt_medication.R line 221; Prior M02A,Prior2016
+pain,Painful condition,Musculoskeletal,ATC,N02A,FALSE,,4,365,As in Jie Zhang's DST medication script (dgt_medication.R line 221); Prior four fills/year,Prior2016
+pain,Painful condition,Musculoskeletal,ATC,N02BA51,FALSE,,4,365,As in Jie Zhang's DST medication script (dgt_medication.R line 221),Prior2016
+pain,Painful condition,Musculoskeletal,ATC,N02BE,FALSE,,4,365,As in Jie Zhang's DST medication script (dgt_medication.R line 221),Prior2016
+pain,Painful condition,Musculoskeletal,ATC,M01A,FALSE,,4,365,As in Jie Zhang's DST medication script (dgt_medication.R line 221),Prior2016
+pain,Painful condition,Musculoskeletal,ATC,M02A,FALSE,,4,365,As in Jie Zhang's DST medication script (dgt_medication.R line 221); Prior M02A,Prior2016

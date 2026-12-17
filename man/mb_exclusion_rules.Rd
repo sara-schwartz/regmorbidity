@@ -13,15 +13,47 @@ bundled with the package.}
 \value{
 A data frame with the schema columns (\code{rule_id}, \code{kind}, \code{target},
 \code{action}, \code{target_atc}, \code{excluder_condition}, \code{excluder_icd},
-\code{excluder_window_days}, \code{person_rule}, \code{timing}, \code{status}, \code{strength},
-\code{sources}, \code{rationale}).
+\code{excluder_window_days}, \code{person_rule}, \code{timing}, \code{status}, \code{replaces},
+\code{strength}, \code{sources}, \code{rationale}).
 }
 \description{
-Reads \code{inst/extdata/exclusion_rules.csv} (or a path you pass) and returns it
-as a data frame, one row per rule. \code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}} calls this by
-default. The \code{rationale} and \code{sources} columns say why each rule exists.
-\code{vignette("regmorbidity")}, section \emph{Optional: cross-condition exclusion
-rules}, explains the kinds of rule and the \code{status} values.
+Reads \code{inst/extdata/exclusion_rules.csv} (or a path you pass), checks it,
+and returns it as a data frame, one row per rule. \code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}}
+calls this by default. The \code{rationale} and \code{sources} columns say why each
+rule exists. \code{vignette("regmorbidity")}, section \emph{Optional: cross-condition
+exclusion rules}, explains the kinds of rule and the \code{status} values.
+}
+\details{
+The table is checked when it is read, so a typo stops with an error that
+names the rule instead of making the rule silently do nothing. Allowed
+values: \code{kind} is \code{person}, \code{ambiguous_drug} or \code{hierarchy}; \code{action} is
+\code{drop_condition}, \code{drop_rx_codes}, \code{drop_dx_codes} or \code{keep_rx_codes} (an
+ambiguous-drug rule must use \code{drop_rx_codes}, a hierarchy rule
+\code{drop_condition}, and \code{drop_dx_codes} is only for a person rule with an
+age on the diagnosis date); \code{timing} is \code{onset_order} or \code{as_of} (it may
+be blank only for a person rule with no excluder); \code{status} is \code{default},
+\code{option}, \code{sensitivity}, \code{prior2016}, \code{dormant} or \code{rejected}. \code{rule_id}
+must be unique. Every rule needs an excluder (\code{excluder_condition} or
+\code{excluder_icd}) or a \code{person_rule}.
+
+A \code{person_rule} is one or two clauses joined by \code{AND}: \code{sex == female} or
+\code{sex == male}, and \code{age_at_dispensing < N} (for \code{drop_rx_codes}),
+\code{age_at_diagnosis < N} (for \code{drop_dx_codes}) or \code{age_at_last_record < N}
+(for \code{drop_condition}: the condition is removed when every one of its
+diagnoses and dispensings is dated before the Nth birthday; P12). Any
+other whole-condition person rule can only use sex. A clause on the wrong
+action is
+an error; text the engine cannot read at all is allowed in a table of
+your own, and the rule is skipped with a message when selected. (The
+bundled pregnancy rule P04 was of this kind; it was removed on
+2026-11-21 because it never acted.)
+
+\code{target} and \code{excluder_condition} may list several condition keys
+separated by \verb{;}. A rule with several targets is applied to each target
+key that is present (P03 targets both \code{diabetes} and \code{diabetes_type2}, so
+it still runs when the type 2 subgroup is loaded instead of the group).
+The optional column \code{replaces} names rules that this rule replaces: when
+both are selected, the replaced rule is not applied (H03 replaces E01).
 }
 \examples{
 # The package ships the rule table; you do not write it yourself.

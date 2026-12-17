@@ -6,13 +6,17 @@
 \usage{
 mb_exclusion_drop_condition(
   long,
+  excl_source,
   rule,
   person,
   excluder_onsets,
   as_of,
   id_col,
-  messages
+  codes = NULL
 )
+}
+\value{
+list(long, messages)
 }
 \description{
 drop_condition: remove target person-rows when excluder / person rule hits

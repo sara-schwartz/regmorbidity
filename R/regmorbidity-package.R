@@ -23,12 +23,21 @@
 #' halves.
 #'
 #' This is not an implementation of any published index. The bundled lists
-#' (ATC + first-pass ICD; distress archived out of the default set) take their
-#' starting point in those of Prior et al. (2016) and are meant to be revised,
-#' not cited. The number of conditions comes from your CSV lists; the package API is a fixed set of exported functions. Design notes
-#' (`ASSUMPTIONS_AND_LIMITATIONS.txt`, `DECISIONS.md`) live in the source
-#' working tree if present; otherwise use `vignette("regmorbidity")` and this
-#' help page.
+#' (ATC and ICD-10 working drafts; distress archived out of the default set)
+#' take their starting point in those of Prior et al. (2016) and are meant to
+#' be revised, not cited. The number of conditions comes from your CSV lists; the package
+#' API is a fixed set of exported functions. For the choices that move a
+#' number, and for how to use each step, see `vignette("regmorbidity")`.
+#'
+#' How far it has been tested: the batched medication design was checked on
+#' the real dispensing register at Statistics Denmark on 2026-09-26 by a
+#' prototype script (the first 3000 matching people per condition, under the
+#' 15 ATC code lists of that date), against Jie Zhang's original DST
+#' pipeline. The package functions themselves, and the current code lists,
+#' have not yet been run on DST. The diagnosis half and the exclusion stage
+#' have been tested on synthetic data only: check the ICD-10 lists against
+#' your LPR with [mb_check_codes()] (`vocab = "ICD10"`) before relying on
+#' them.
 #'
 #' @section Recommended workflow:
 #' \describe{
@@ -63,8 +72,11 @@
 #' @section Preflight QA (optional, before long DST runs):
 #' \describe{
 #'   \item{[mb_check_codes()]}{for each list code, count register rows that
-#'     match (prefix); catch typos / dead codes before a long extract}
-#'   \item{[mb_lookup()]}{which conditions claim this code?}
+#'     match (prefix); catch typos / dead codes before a long extract. ATC
+#'     codes against LMDB, or ICD-10 codes against LPR with
+#'     `vocab = "ICD10"`}
+#'   \item{[mb_lookup()]}{which conditions claim this code? Each code is
+#'     looked up as ATC or ICD-10 by its shape, never both}
 #'   \item{[mb_overlap()]}{codes shared between conditions}
 #' }
 #'

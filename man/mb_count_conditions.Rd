@@ -28,16 +28,33 @@ One of:
 \item the NAME of a date column in \code{wide}, e.g. \code{"index_date"}, to give each
 row its own date. That column is never counted as a condition.
 \item a vector of dates, one per row of \code{wide}.
-}}
+}
+
+Dates are a \code{Date}, a date-time (taken in its own time zone, not UTC)
+or text written \code{"YYYY-MM-DD"}. A number such as \code{2015} is an error: R
+would read it as days since 1970 (1975-07-08). So is a single text value
+that is neither a column of \code{wide} nor such a date (a misspelt column
+name, say).}
 
 \item{include_same_day}{Also count a condition that started ON the \code{as_of}
 date. \code{FALSE} (default): only conditions that started before it, so a
 diagnosis made on the index date is not counted as already present.}
 
 \item{conditions}{Names of the condition columns to count. \code{NULL}
-(default): every date column except \code{id_col} and the \code{as_of} column. The
-columns used are always printed, so an extra date column (an entry date,
-say) is easy to spot; name the columns here to rule that out.}
+(default): every date column except \code{id_col} and the \code{as_of} column
+(when \code{as_of} names a column). The columns used are printed, and a date
+column whose name is not a condition key in the bundled code lists (an
+\code{index_date} or entry date, say) gives a warning, because it would be
+counted as a condition. Name the columns here to rule that out, e.g.
+\code{conditions = setdiff(names(wide), "pnr")} with \code{wide} from
+\code{\link[=mb_to_wide]{mb_to_wide()}}. This matters most with a literal \code{as_of} date: then a
+cohort's \code{index_date} column is NOT skipped.
+
+Columns named here may also hold 0/1 indicators, \code{TRUE}/\code{FALSE} or
+counts (for example the output of \code{indicators = TRUE}, or
+\code{mb_to_wide(long, value = "n_records")}): a value above 0, or \code{TRUE},
+counts, and 0, \code{FALSE} and \code{NA} do not. Such columns hold no date, so
+\code{as_of} cannot be used with them. Text and factor columns are an error.}
 
 \item{indicators}{Replace each condition's onset date with 1 (present at
 \code{as_of}) or 0 (absent), for use as covariates. \code{FALSE} (default) keeps
@@ -46,7 +63,14 @@ the dates.}
 \item{verbose}{Print which columns were counted.}
 }
 \value{
-\code{wide} with \code{n_conditions} and \code{multimorbid} added.
+\code{wide} with \code{n_conditions} and \code{multimorbid} added. A data.table
+is accepted and returned as one.
+
+The input must be wide. Long output (from \code{\link[=mb_load_conditions]{mb_load_conditions()}} or
+\code{\link[=mb_merge_all]{mb_merge_all()}}: one row per person-condition, with a \code{condition} column
+and date columns such as \code{onset_date}, \code{icd_date} and \code{rx_date}) is an
+error, because its date columns would be counted as conditions and its
+rows are not people. Call \code{\link[=mb_to_wide]{mb_to_wide()}} first.
 }
 \description{
 Count how many of the conditions each person has
@@ -58,8 +82,9 @@ Conditions are counted independently here. Cross-condition exclusions
 table in \code{\link[=mb_exclusion_rules]{mb_exclusion_rules()}}) are an optional stage-2 pass via
 \code{\link[=mb_apply_exclusions]{mb_apply_exclusions()}} on \code{long} before \code{\link[=mb_to_wide]{mb_to_wide()}}, not baked into
 extract or this counter. There is still no diagnosis+prescription AND
-logic here - that lives in \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}. See
-\code{ASSUMPTIONS_AND_LIMITATIONS.txt} section 7.
+logic here - that lives in \code{\link[=mb_merge_conditions]{mb_merge_conditions()}}. See the sections
+"Optional: cross-condition exclusion rules" and "Merge logic (OR / AND)"
+in \code{vignette("regmorbidity")}.
 
 \code{as_of} counts onsets up to a date but cannot express recovery: once a
 condition starts here, it never ends. The Stata original splits follow-up
@@ -75,7 +100,10 @@ long <- data.frame(
 )
 wide <- mb_to_wide(long)
 
-# The same date for everyone
+# The same date for everyone. On `wide` alone every date column is a
+# condition, but only people with at least one condition are rows: join
+# onto your study population before computing a prevalence or a mean
+# count (below).
 mb_count_conditions(wide, as_of = "2015-01-01")
 
 # Each person's own index date. `cohort` stands for YOUR study population
@@ -87,4 +115,9 @@ cohort <- data.frame(pnr = c("a", "b", "c"),
 cohort_with_conditions <- merge(cohort, wide, by = "pnr", all.x = TRUE)
 mb_count_conditions(cohort_with_conditions, as_of = "index_date",
                     indicators = TRUE)
+
+# The same date for everyone on the cohort table: name the condition
+# columns, or index_date would be counted as a condition too.
+mb_count_conditions(cohort_with_conditions, as_of = "2015-01-01",
+                    conditions = setdiff(names(wide), "pnr"))
 }

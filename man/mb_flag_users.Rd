@@ -23,8 +23,8 @@ mb_flag_users(
 \item{min_prescriptions}{Dispensings needed before the condition counts.}
 
 \item{window_days}{They must fall within this many days of each other.
-\code{NA} = no window, i.e. any distance apart, which is what
-\code{dgt_medication.R} does.}
+\code{NA} = no window, i.e. any distance apart. That is not Jie Zhang's rule:
+her \code{flag_users()} has a 365-day window.}
 
 \item{id_col, date_col}{Person id and dispensing date columns. Bare or string.}
 
@@ -48,9 +48,11 @@ the qualifying dispensing as \code{onset_date} - the 2nd, or the 4th for pain, n
 the first.
 }
 \details{
-Replaces the \code{flag_users()} used in \code{dgt_medication.R} and takes the same
-first two arguments, so \code{flag_users(aht_filtered, ATC, min_prescriptions = 2)}
-still works unchanged. It adds \code{window_days} and same-day de-duplication,
-both of which come from the Stata original.
+Replaces Jie Zhang's \code{flag_users()}, as defined in her \code{streamlineMM.R}
+(two dispensings at most 365 days apart; \code{dgt_medication.R} calls it but
+does not define it), and takes the same first two arguments, so
+\code{flag_users(aht_filtered, ATC, min_prescriptions = 2)} still works
+unchanged. With \code{window_days = 365} it applies her rule. It adds same-day
+de-duplication, which comes from the Stata original.
 }
 \keyword{internal}

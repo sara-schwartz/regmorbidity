@@ -11,8 +11,8 @@ Grouped by (min_prescriptions, window_days), not min_prescriptions alone.
 mb_validate_codelist() already guarantees both are constant within a
 condition, so this is always a safe, lossless split - and it matters
 because the window comparison inside mb_batch_query() becomes a single
-literal per batch. All 15 bundled ATC conditions currently fall into two
-batches, (2, 365) and (4, 365); a future condition with a different
+literal per batch. Every bundled ATC condition currently falls into one of
+two batches, (2, 365) and (4, 365); a future condition with a different
 window becomes a third batch automatically, not a code change.
 }
 \keyword{internal}

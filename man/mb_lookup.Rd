@@ -4,12 +4,15 @@
 \alias{mb_lookup}
 \title{Which conditions would this code be counted as?}
 \usage{
-mb_lookup(code, codes = mb_codelist())
+mb_lookup(code, codes = mb_codelist(), vocab = NULL)
 }
 \arguments{
 \item{code}{One or more codes, e.g. \code{"C02CA01"} or \code{"DJ450"}.}
 
 \item{codes}{A code list; see \code{\link[=mb_codelist]{mb_codelist()}}.}
+
+\item{vocab}{\code{NULL} (default) to tell ATC from ICD-10 by the shape of each
+code, or \code{"ATC"} / \code{"ICD10"} to look every code up in that vocabulary.}
 }
 \value{
 A data frame of the matching rows: \code{query}, \code{condition}, \code{vocab_id},
@@ -20,8 +23,32 @@ The question you want answered when a prevalence looks too high. Takes a
 code as it appears in the register - full length, and with the Danish D on
 an ICD-10 code if that is how your data holds it.
 }
+\details{
+Each code is matched against one vocabulary only. ATC and ICD-10 share
+letters (ATC C is the cardiovascular system, ICD-10 C is cancer), so
+matching against both would report the ACE inhibitor \code{C09AA02} as counting
+towards cancer through ICD-10 \code{C09}. With \code{vocab = NULL} the vocabulary is
+read from the code's shape:
+\itemize{
+\item ATC: a letter, two digits and a letter (\code{C02CA01}, \code{N02B}).
+\item ICD-10: after dropping dots and a Danish \code{D}, a letter followed by digits
+(\code{DJ450}, \code{J45.0}, \code{E11}).
+}
+
+A three-character code such as \code{C09} fits both (an ATC group and an
+ICD-10 category). It is read as ICD-10, which is how a register would hold
+it, and a message says so; pass \code{vocab = "ATC"} to look it up as an ATC
+group instead.
+}
 \examples{
-# Which conditions would this code count towards?
+# Which conditions would this code count towards? Hypertension's C02C
+# matches it, but hypertension's exclude row C02CA (exclude = TRUE) takes
+# it out again, so it counts towards prostate only.
 mb_lookup("C02CA01")
+
+# A statin is dyslipidemia only, not ICD-10 C10 (a cancer code)
+mb_lookup("C10AA01")
+
+# A diagnosis as the Danish register holds it
 mb_lookup("DE119")
 }

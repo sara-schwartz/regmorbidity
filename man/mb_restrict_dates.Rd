@@ -10,7 +10,13 @@ mb_restrict_dates(query, date_col, from = NULL, to = NULL)
 Applied early - before the code filter and before any window-function
 prescription rule - so a dispensing outside the window cannot act as the
 earlier half of a qualifying pair whose later half falls inside it (the
-bipolar anomaly; see DECISIONS.md). Inclusive: date >= from and date <= to
-when each bound is non-NULL. NULL means no bound (entire register).
+"bipolar anomaly" seen on DST in 2026). Inclusive: date >= from and
+date <= to when each bound is non-NULL. NULL means no bound (entire
+register).
+}
+\details{
+\code{date_col} must already hold dates, not date-times: comparing a date-time
+with a Date compares seconds with days. The extractors make sure of that
+with \code{\link[=mb_prepare_date_col]{mb_prepare_date_col()}} before any query is built.
 }
 \keyword{internal}

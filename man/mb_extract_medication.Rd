@@ -25,21 +25,41 @@ mb_extract_medication(
 )
 }
 \arguments{
-\item{lmdb}{The dispensing register. A lazy table (arrow / duckplyr / dbplyr)
-or a plain data frame. Needs a person id, a full ATC code and a date column.}
+\item{lmdb}{The dispensing register. A lazy dbplyr table (DuckDB on DST),
+an Arrow dataset, or a plain data frame. Input from
+\code{duckplyr::read_parquet_duckdb()} is not supported. Needs a person id, a
+full ATC code and a date column.}
 
 \item{conditions}{Conditions to extract. \code{NULL} = every ATC condition in
-\code{codes}.}
+\code{codes}. This only picks conditions out of \code{codes}; it does not change
+their definitions. Codes shared between conditions (the \code{overlap}
+column) are settled when \code{codes} is made; every bundled overlap row is
+an ICD-10 code, so see \code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}} for what that means in
+practice.}
 
 \item{codes}{A code list; see \code{\link[=mb_codelist]{mb_codelist()}}.}
 
 \item{outdir}{Directory for one \code{.rds} per condition. \code{NULL} = return the
-results as a named list instead of writing anything.}
+results as a named list instead of writing anything. Use a separate
+\code{outdir} for the diagnosis half: both halves name their files
+\verb{<condition>.rds}. A run stops with an error if \code{outdir} already holds
+diagnosis results. Sequential and batch medication output may share a
+folder.}
 
 \item{resume}{Skip conditions whose \code{.rds} is already in \code{outdir}.}
 
 \item{id_col, code_col, date_col}{Column names. \code{code_col} must hold the
-\emph{full} ATC code, not a truncated level.}
+\emph{full} ATC code, not a truncated level, in upper case and without spaces,
+as LMDB stores it: the first, pushed-down filter matches the column as it
+is. \code{date_col} should be a \code{Date}. A date-time column in a local data
+frame is converted to the date in its own time zone. A date-time column
+in a database or Arrow table stops the run, because its time zone cannot
+be known there and a wrong guess moves records by a day: convert it
+yourself first. On DuckDB use
+\code{dplyr::sql("CAST(CAST(eksd AS TIMESTAMP) AS DATE)")}, not \code{as.Date()},
+which returns \code{NA} on every row for a column stored with a time zone
+(the run then stops, because every date is missing). On Arrow,
+\code{as.Date()} works but converts in UTC. Check a few rows either way.}
 
 \item{prefilter_col}{Short ATC level column for the pushed-down first stage,
 or \code{NULL} to filter on \code{code_col} directly.}
@@ -47,16 +67,18 @@ or \code{NULL} to filter on \code{code_col} directly.}
 \item{prefilter_len}{Characters held by \code{prefilter_col}. Check with
 \code{\link[=mb_inspect_code_lengths]{mb_inspect_code_lengths()}} before trusting it.}
 
-\item{from}{Inclusive lower date bound on \code{date_col} (\strong{required} \code{Date};
-error if \code{NULL}). Applied early, before the code filter and the
-prescription rule, so a dispensing outside the window cannot anchor a
-qualifying pair. For LMDB pass \code{from = as.Date("1997-01-01")} to avoid
-the pre-1997 mother-CPR artifact (children's prescriptions under the
-mother's CPR until 1996; see DECISIONS.md and
-ASSUMPTIONS_AND_LIMITATIONS.txt).}
+\item{from}{Inclusive lower date bound on \code{date_col}. \strong{Required}: a
+\code{Date} such as \code{as.Date("1997-01-01")}, or a \code{"YYYY-MM-DD"} string. A bare
+year (\code{1997} or \code{"1997"}) is refused, because R would read the number
+1997 as a day count from 1970. Applied early, before the code filter and
+the prescription rule, so a dispensing outside the window cannot anchor a
+qualifying pair. For LMDB pass \code{from = as.Date("1997-01-01")}: until 1996
+children's prescriptions were often recorded under the mother's CPR
+number (see the README and the vignette section "Medication rules in
+brief").}
 
-\item{to}{Inclusive upper date bound on \code{date_col} (\code{Date} or \code{NULL}).
-\code{NULL} (default) = no upper bound.}
+\item{to}{Inclusive upper date bound on \code{date_col}, in the same forms as
+\code{from}, or \code{NULL} (default) for no upper bound.}
 
 \item{dedupe_same_day, keep_all_users}{Passed to \code{\link[=mb_flag_users]{mb_flag_users()}}.}
 
@@ -77,6 +99,14 @@ With \code{outdir}: a summary data frame, invisibly. Without: a named list
 of per-condition data frames, with the summary attached as an attribute.
 \strong{Always check \code{summary$status}} - a batch that finished may still contain
 errors.
+
+In the summary, \code{n_persons} counts the people who met the rule, and
+\code{n_persons_any} everyone with at least one matching dispensing, so the
+gap between them is what the rule excluded. \code{n_rows} is the sum of
+\code{n_records} over those \code{n_persons_any} people: matching dispensings with
+a person id and a date, after exclude codes, counted once per person and
+day when \code{dedupe_same_day = TRUE}. All four extractors count it this way,
+so their summaries can be compared.
 }
 \description{
 Runs one condition at a time and writes each result to its own \code{.rds} as soon

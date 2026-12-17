@@ -12,12 +12,21 @@ from a dispensing register and a hospital register, and combines the two
 halves.
 
 This is not an implementation of any published index. The bundled lists
-(ATC + first-pass ICD; distress archived out of the default set) take their
-starting point in those of Prior et al. (2016) and are meant to be revised,
-not cited. The number of conditions comes from your CSV lists; the package API is a fixed set of exported functions. Design notes
-(\code{ASSUMPTIONS_AND_LIMITATIONS.txt}, \code{DECISIONS.md}) live in the source
-working tree if present; otherwise use \code{vignette("regmorbidity")} and this
-help page.
+(ATC and ICD-10 working drafts; distress archived out of the default set)
+take their starting point in those of Prior et al. (2016) and are meant to
+be revised, not cited. The number of conditions comes from your CSV lists; the package
+API is a fixed set of exported functions. For the choices that move a
+number, and for how to use each step, see \code{vignette("regmorbidity")}.
+
+How far it has been tested: the batched medication design was checked on
+the real dispensing register at Statistics Denmark on 2026-09-26 by a
+prototype script (the first 3000 matching people per condition, under the
+15 ATC code lists of that date), against Jie Zhang's original DST
+pipeline. The package functions themselves, and the current code lists,
+have not yet been run on DST. The diagnosis half and the exclusion stage
+have been tested on synthetic data only: check the ICD-10 lists against
+your LPR with \code{\link[=mb_check_codes]{mb_check_codes()}} (\code{vocab = "ICD10"}) before relying on
+them.
 }
 \section{Recommended workflow}{
 
@@ -57,8 +66,11 @@ run on DST}
 
 \describe{
 \item{\code{\link[=mb_check_codes]{mb_check_codes()}}}{for each list code, count register rows that
-match (prefix); catch typos / dead codes before a long extract}
-\item{\code{\link[=mb_lookup]{mb_lookup()}}}{which conditions claim this code?}
+match (prefix); catch typos / dead codes before a long extract. ATC
+codes against LMDB, or ICD-10 codes against LPR with
+\code{vocab = "ICD10"}}
+\item{\code{\link[=mb_lookup]{mb_lookup()}}}{which conditions claim this code? Each code is
+looked up as ATC or ICD-10 by its shape, never both}
 \item{\code{\link[=mb_overlap]{mb_overlap()}}}{codes shared between conditions}
 }
 }
@@ -94,6 +106,14 @@ condition}
 Jie Zhang and Sara Schwartz (saras@clin.au.dk).
 }
 
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/sara-schwartz/regmorbidity}
+  \item Report bugs at \url{https://github.com/sara-schwartz/regmorbidity/issues}
+}
+
+}
 \author{
 \strong{Maintainer}: Sara Schwartz \email{saras@clin.au.dk}
 

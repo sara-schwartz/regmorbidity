@@ -8,22 +8,35 @@ mb_check_codes(
   lmdb,
   codes = mb_codelist(),
   code_col = "atc",
-  conditions = NULL
+  conditions = NULL,
+  vocab = c("ATC", "ICD10")
 )
 }
 \arguments{
-\item{lmdb}{The dispensing register (or LPR if \code{code_col} is a diagnosis
-column).}
+\item{lmdb}{The register: the dispensing register for \code{vocab = "ATC"}, or
+the hospital register (LPR) for \code{vocab = "ICD10"}.}
 
 \item{codes}{A code list.}
 
-\item{code_col}{Full code column name in the register (default \code{"atc"}).}
+\item{code_col}{Full code column name in the register: \code{"atc"} (the
+default) for LMDB, or the diagnosis column, e.g. \code{"C_DIAG"}, for LPR.}
 
 \item{conditions}{Conditions to check. \code{NULL} = all.}
+
+\item{vocab}{Which half of the code list to check: \code{"ATC"} (default) or
+\code{"ICD10"}. For ICD-10 both sides are compared in WHO form, so the
+register's \code{DE119} matches a list code \code{E11}, the same way
+\code{\link[=mb_extract_diagnosis]{mb_extract_diagnosis()}} matches. Register codes are counted as stored,
+as the extractors read them: a lower-case code is not counted, and a
+message says how many rows would match only after cleaning. If the register column clearly holds
+the other kind of code (Danish \code{D}-prefixed diagnoses when \code{vocab = "ATC"}, or ATC codes when \code{vocab = "ICD10"}), the function stops and says
+which \code{vocab} to use, rather than reporting every code as missing.}
 }
 \value{
-A data frame with one row per list code and the number of register
-rows it matches.
+A data frame with one row per list code: \code{condition}, \code{vocab_id},
+\code{code}, \code{exclude}, \code{n_records} (register rows the code matches) and
+\code{found}. For \code{vocab = "ATC"} the count is also returned as
+\code{n_dispensings}, the name used before ICD-10 support was added.
 }
 \description{
 \strong{What:} for each code in your code list, count how many register rows match
@@ -32,11 +45,15 @@ rows it matches.
 \details{
 \strong{When:} optional preflight before a long DST extract - catch typos / dead
 codes that would otherwise give silent zeros (a typo, a code retired before
-the study period, a drug never marketed in Denmark, or a whole ATC chapter
-missing from the extract).
+the study period, a drug never marketed in Denmark, a diagnosis code that
+does not exist in the Danish classification, or a whole chapter missing
+from the extract). Works on the dispensing register (ATC codes) and on the
+hospital register (ICD-10 codes); the ICD-10 lists are the half that has
+not yet been run on real register data, so they are the ones most worth
+checking.
 
 \strong{Input:} register + code list. \strong{Output:} one row per list code with the
-match count (\code{n_dispensings} / \code{found}).
+match count (\code{n_records} / \code{found}).
 
 Not the same as \code{\link[=mb_inspect_code_lengths]{mb_inspect_code_lengths()}}, which reports string lengths of
 code \emph{columns in the register}, not whether list codes hit anything.
@@ -51,4 +68,14 @@ lmdb <- data.frame(
 # How many register rows each code in the list matches. A code that matches
 # nothing is a typo or a code not in use, not a finding.
 mb_check_codes(lmdb, codes = mb_codelist(conditions = "diabetes"))
+
+# The same for diagnoses, on a made-up LPR table with Danish D-prefixed codes
+lpr <- data.frame(
+  pnr      = c("a", "b"),
+  C_DIAG   = c("DE119", "DI500"),
+  D_INDDTO = as.Date(c("2012-03-01", "2014-06-01"))
+)
+mb_check_codes(lpr, codes = mb_codelist(conditions = c("diabetes",
+                                                       "heart_failure")),
+               code_col = "C_DIAG", vocab = "ICD10")
 }

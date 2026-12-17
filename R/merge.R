@@ -148,17 +148,66 @@ mb_half <- function(x, id_col, date_name) {
 
   x <- as.data.frame(x, stringsAsFactors = FALSE)
   if (!nrow(x)) return(empty)
-  if (!id_col %in% names(x)) {
-    stop("Column '", id_col, "' not found in one of the halves.", call. = FALSE)
-  }
-  if (!"onset_date" %in% names(x)) {
-    stop("Column 'onset_date' not found in one of the halves.", call. = FALSE)
+  half <- if (date_name == "icd_date") "diagnosis" else "medication"
+  for (nm in c(id_col, "onset_date")) {
+    if (!nm %in% names(x)) {
+      stop("Column '", nm, "' not found in the ", half, " half. Present: ",
+           paste(names(x), collapse = ", "), ".",
+           if (nm == id_col) paste0(" If the person id has another name, ",
+                                    "pass it as id_col = \"...\"."),
+           call. = FALSE)
+    }
   }
 
   out <- x[, c(id_col, "onset_date")]
   names(out)[2] <- date_name
   out$n <- if ("n_records" %in% names(x)) x$n_records else NA_integer_
   out
+}
+
+
+#' Conditions that should have a file in `dir` but do not
+#'
+#' A condition "should" have a diagnosis file when the code list has at least
+#' one ICD-10 include row for it, and a medication file when it has an ATC
+#' include row. Exclude rows alone do not count: an extractor cannot run on
+#' them. Returns nothing when `dir` is NULL (the user chose to merge one half)
+#' or when `codes` does not have the columns to answer the question.
+#' @keywords internal
+mb_missing_half <- function(codes, conditions, vocab, dir, have) {
+  if (is.null(dir) || !is.data.frame(codes) ||
+      !all(c("condition", "vocab_id", "code") %in% names(codes))) {
+    return(character(0))
+  }
+  rows <- codes[codes$vocab_id == vocab, , drop = FALSE]
+  if ("exclude" %in% names(rows)) {
+    rows <- rows[is.na(rows$exclude) | !rows$exclude, , drop = FALSE]
+  }
+  should_have <- intersect(conditions, unique(rows$condition))
+  setdiff(should_have, have)
+}
+
+
+#' Make the `codes` argument a plain data frame code list
+#'
+#' The extractors accept anything [mb_codelist()] accepts. The merge and the
+#' exclusion stage used to need a ready data frame: a folder path made
+#' [mb_merge_all()] fall back to OR for every condition (epilepsy counted on
+#' one half) with the missing-half check silently off, and made
+#' [mb_apply_exclusions()] stop with "$ operator is invalid for atomic
+#' vectors" (review code-03, 2026-10-18). A data.table gave every condition
+#' the logic of the whole list (code-02).
+#'
+#' A path or file is read with every key in it, subgroups included, because
+#' these functions look up rules for whichever conditions were extracted,
+#' and a group's subgroups may be among them.
+#' @param codes What the caller passed.
+#' @return A data frame, or NULL when `codes` is NULL.
+#' @keywords internal
+mb_codes_as_df <- function(codes) {
+  if (is.null(codes)) return(NULL)
+  if (is.data.frame(codes)) return(as.data.frame(codes, stringsAsFactors = FALSE))
+  mb_codelist_raw(codes)
 }
 
 
@@ -185,7 +234,12 @@ mb_empty_merge <- function(id_col) {
 #' @return `"OR"` or `"AND"`.
 #' @keywords internal
 mb_condition_logic <- function(codes, condition) {
-  rows <- codes[codes$condition == condition, , drop = FALSE]
+  # A plain data frame: inside a data.table, `condition` in the row filter
+  # is the COLUMN, so every row matched and the whole list's logic
+  # (epilepsy's AND) was given to every condition (review code-02,
+  # 2026-10-18). A folder path is read here too.
+  codes <- mb_codes_as_df(codes)
+  rows <- codes[as.character(codes$condition) %in% condition, , drop = FALSE]
   if (!nrow(rows)) {
     stop("Condition '", condition, "' is not in the code list.", call. = FALSE)
   }
@@ -206,13 +260,24 @@ mb_condition_logic <- function(codes, condition) {
 #' Merge every condition from the two extraction directories
 #'
 #' @param diagnosis_dir,medication_dir The `outdir`s used for
-#'   [mb_extract_diagnosis()] and [mb_extract_medication()]. Either may be `NULL`.
-#' @param codes A code list, used for the per-condition `logic` column.
+#'   [mb_extract_diagnosis()] and [mb_extract_medication()]. Either may be
+#'   `NULL`, to merge one half only. They must be two different folders: the
+#'   same folder twice is an error, and so is a file whose `source` column
+#'   says it belongs to the other half (swapped folders).
+#' @param codes A code list: anything [mb_codelist()] accepts (a data frame,
+#'   a folder of CSVs or one CSV), as for the extractors. Used for the
+#'   per-condition `logic` column, and to check that each condition's halves
+#'   are all there: a condition with
+#'   ICD-10 codes in `codes` but no file in `diagnosis_dir`, or with ATC codes
+#'   but no file in `medication_dir`, gives a warning naming it. Such a
+#'   condition is merged from the half that is there, which undercounts it.
+#'   The usual cause is a failed extract (`status == "error"` in its summary).
 #' @param conditions Conditions to merge. `NULL` = every condition present in
 #'   either directory.
 #' @param id_col Person id column name.
 #' @param verbose Print one line per condition.
-#' @return One long data frame, one row per person-condition.
+#' @return One long data frame, one row per person-condition. `NULL`, with
+#'   a warning, when nobody met any condition.
 #' @examples
 #' # A tiny made-up diagnosis register (LPR-style column names)
 #' lpr <- data.frame(
@@ -247,6 +312,17 @@ mb_merge_all <- function(diagnosis_dir = NULL, medication_dir = NULL,
   if (is.null(diagnosis_dir) && is.null(medication_dir)) {
     stop("Give at least one of diagnosis_dir and medication_dir.", call. = FALSE)
   }
+  codes <- mb_codes_as_df(codes)
+  # The same folder twice reads every file as both halves: each row becomes
+  # source "both" with icd_date == rx_date, which satisfies an AND condition
+  # on one half and gives the exclusion stage a route that does not exist.
+  if (!is.null(diagnosis_dir) && !is.null(medication_dir) &&
+      identical(normalizePath(diagnosis_dir, mustWork = FALSE),
+                normalizePath(medication_dir, mustWork = FALSE))) {
+    stop("diagnosis_dir and medication_dir are the same folder ('",
+         diagnosis_dir, "'). Each half must have its own outdir; to merge ",
+         "one half only, pass NULL for the other.", call. = FALSE)
+  }
 
   present <- function(dir) {
     if (is.null(dir) || !dir.exists(dir)) return(character(0))
@@ -261,9 +337,55 @@ mb_merge_all <- function(diagnosis_dir = NULL, medication_dir = NULL,
     stop("No extracted conditions found in either directory.", call. = FALSE)
   }
 
-  read_one <- function(dir, condition, have) {
+  # An extractor that fails on one condition writes no file for it and only
+  # warns. Merged from the other half alone under OR, the condition is then
+  # undercounted, with later onsets, and nothing in the result says so. The
+  # code list says which halves each condition should have, so check that
+  # here, once, by name.
+  missing_dx <- mb_missing_half(codes, conditions, "ICD10",
+                                diagnosis_dir, dx_have)
+  missing_rx <- mb_missing_half(codes, conditions, "ATC",
+                                medication_dir, rx_have)
+  if (length(missing_dx) || length(missing_rx)) {
+    warning(
+      "Some conditions are missing one half and are merged from the other ",
+      "half alone, which undercounts them and can move their onsets later:\n",
+      if (length(missing_dx)) paste0(
+        "  ICD-10 codes in `codes` but no file in diagnosis_dir: ",
+        paste(missing_dx, collapse = ", "), "\n"),
+      if (length(missing_rx)) paste0(
+        "  ATC codes in `codes` but no file in medication_dir: ",
+        paste(missing_rx, collapse = ", "), "\n"),
+      "The usual cause is a failed extract. Fix: check that extractor's ",
+      "summary for status \"error\" and run it again with the same outdir ",
+      "(resume = TRUE redoes only what is missing). To merge one half on ",
+      "purpose, pass NULL for the other directory.",
+      call. = FALSE
+    )
+  }
+
+  # Every extractor writes a `source` column ("diagnosis" or "medication").
+  # A file whose source is the other half means the two folders were
+  # swapped or mixed up, and the merge would label diagnoses as medication
+  # (and the reverse). Stop rather than mislabel every row.
+  read_one <- function(dir, condition, have, expected) {
     if (!condition %in% have) return(NULL)
-    readRDS(file.path(dir, paste0(condition, ".rds")))
+    f <- file.path(dir, paste0(condition, ".rds"))
+    x <- readRDS(f)
+    found <- if (is.data.frame(x) && "source" %in% names(x)) {
+      unique(x$source[!is.na(x$source)])
+    } else {
+      character(0)
+    }
+    wrong <- setdiff(found, expected)
+    if (length(wrong)) {
+      stop("'", f, "' holds ", wrong[1], " results (source = \"", wrong[1],
+           "\"), but it was read as the ", expected, " half.\n",
+           "Check that diagnosis_dir and medication_dir are not swapped, and ",
+           "that each half was extracted into its own outdir.",
+           call. = FALSE)
+    }
+    x
   }
 
   # The merge rule (OR / AND) is read from the code list. A condition with
@@ -273,8 +395,8 @@ mb_merge_all <- function(diagnosis_dir = NULL, medication_dir = NULL,
   no_rule <- character(0)
 
   parts <- lapply(conditions, function(condition) {
-    dx <- read_one(diagnosis_dir,  condition, dx_have)
-    rx <- read_one(medication_dir, condition, rx_have)
+    dx <- read_one(diagnosis_dir,  condition, dx_have, "diagnosis")
+    rx <- read_one(medication_dir, condition, rx_have, "medication")
     if (is.null(dx) && is.null(rx)) return(NULL)
 
     logic <- tryCatch(mb_condition_logic(codes, condition),

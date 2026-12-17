@@ -3,6 +3,6 @@ heart_failure,Heart failure,Circulatory,ICD10,I50,FALSE,,1,,Prior I50. Widened 2
 heart_failure,Heart failure,Circulatory,ICD10,I110,FALSE,,1,,Hypertensive heart disease with heart failure,Prigge2025; RUKS2024
 heart_failure,Heart failure,Circulatory,ICD10,I130,FALSE,,1,,Hypertensive heart and renal disease with heart failure,Prigge2025; RUKS2024
 heart_failure,Heart failure,Circulatory,ICD10,I132,FALSE,,1,,Hypertensive heart and renal disease with heart and renal failure,Prigge2025; RUKS2024
-heart_failure,Heart failure,Circulatory,ICD10,I420,FALSE,,1,,Dilated cardiomyopathy,RUKS2024
-heart_failure,Heart failure,Circulatory,ICD10,I426,FALSE,,1,,Alcoholic cardiomyopathy,RUKS2024
-heart_failure,Heart failure,Circulatory,ICD10,I427,FALSE,,1,,Cardiomyopathy due to drugs and other external agents,RUKS2024
+heart_failure,Heart failure,Circulatory,ICD10,I420,FALSE,,1,,"Dilated cardiomyopathy; RUKS counts it as heart failure. Kept (Sara 2026-11-21), rather than following the 2026-09-28 proposal to remove I42",RUKS2024
+heart_failure,Heart failure,Circulatory,ICD10,I426,FALSE,,1,,"Alcoholic cardiomyopathy; RUKS counts it as heart failure. Kept (Sara 2026-11-21), rather than following the 2026-09-28 proposal to remove I42",RUKS2024
+heart_failure,Heart failure,Circulatory,ICD10,I427,FALSE,,1,,"Cardiomyopathy due to drugs and other external agents; RUKS counts it as heart failure. Kept (Sara 2026-11-21), rather than following the 2026-09-28 proposal to remove I42",RUKS2024

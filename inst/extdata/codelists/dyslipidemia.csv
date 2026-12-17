@@ -1,4 +1,5 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
 dyslipidemia,Dyslipidemia,Circulatory,ATC,C10A,FALSE,,2,365,"Lipid modifying agents, plain; expanded from C10",Prior2016
+dyslipidemia,Dyslipidemia,Circulatory,ATC,C10AC,TRUE,,2,365,"EXCLUDE bile acid sequestrants (colestyramine, colestipol, colesevelam): used mainly for bile acid diarrhoea and cholestatic pruritus, so two dispensings would make lifelong dyslipidaemia without a lipid disorder. A departure from Prior, who counts all of C10 (Sara 2026-11-21)",pro.medicin; regmorbidity
 dyslipidemia,Dyslipidemia,Circulatory,ATC,C10B,FALSE,,2,365,"Lipid modifying agents, combinations; expanded from C10",Prior2016
-dyslipidemia,Dyslipidemia,Circulatory,ICD10,E78,FALSE,,2,365,Prior E78; if not IHD (stage-2 exclusion); first-pass 2026-09-28,Prior2016
+dyslipidemia,Dyslipidemia,Circulatory,ICD10,E78,FALSE,,2,365,"Prior E78; Prior removes E78 when IHD is present, the package keeps it by default (rule E01 drops only lipid-lowering dispensings after IHD) and rule H03 (status prior2016) removes it; first-pass 2026-09-28",Prior2016

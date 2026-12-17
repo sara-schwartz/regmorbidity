@@ -5,7 +5,7 @@
 \title{Run a worker over rule-batches, checkpointing per condition but resuming
 per batch}
 \usage{
-mb_run_batches(batches, worker, outdir, resume, verbose)
+mb_run_batches(batches, worker, outdir, resume, verbose, source = NULL)
 }
 \description{
 A single query computes every condition in one batch at once and cannot
@@ -26,5 +26,9 @@ per-condition isolation only existed in the old driver.
 Shared by the medication and the diagnosis batch extractors. A batch may
 carry \code{label} (what the progress lines call it) and \code{unit} (what n_rows
 counts); without them it is described as a medication rule-batch.
+
+\code{source} (\code{"medication"} or \code{"diagnosis"}) is the half this run writes. An
+\code{outdir} already holding the other half's files stops the run before any
+query; see \code{\link[=mb_check_outdir_source]{mb_check_outdir_source()}}.
 }
 \keyword{internal}

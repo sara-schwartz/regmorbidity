@@ -1,4 +1,4 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
-prostate,Prostate disorder,Urogenital,ATC,C02CA,FALSE,,2,365,dgt_medication.R line 182,Prior2016
-prostate,Prostate disorder,Urogenital,ATC,G04C,FALSE,,2,365,dgt_medication.R line 182,Prior2016
-prostate,Prostate disorder,Urogenital,ICD10,N40,FALSE,,2,365,Prior N40; first-pass 2026-09-28. Sex-exclude females pending Sara,Prior2016
+prostate,Prostate disorder,Urogenital,ATC,C02CA,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 182),Prior2016
+prostate,Prostate disorder,Urogenital,ATC,G04C,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 182),Prior2016
+prostate,Prostate disorder,Urogenital,ICD10,N40,FALSE,,2,365,Prior N40; first-pass 2026-09-28. Women are removed by exclusion rule P01 (default) in mb_apply_exclusions(); a code list cannot express sex,Prior2016

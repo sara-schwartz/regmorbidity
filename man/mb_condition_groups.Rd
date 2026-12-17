@@ -34,7 +34,8 @@ does not change. With \code{group_type = "key"} the group is one condition key
 \item \code{subgroup_of} - for a subgroup, the group-level key it belongs to.
 \item \code{replaces_group} - \code{TRUE} if loading the subgroup drops \code{subgroup_of}.
 \code{FALSE} for \code{rheumatoid_arthritis}, where \code{connective_tissue} stays and
-only M05 and M06 move out (through the \code{overlap} column).
+only M05 and M06 move out (through the \code{overlap} column), and for
+\code{depression} and \code{anxiety}, where \code{mood_anxiety} stays.
 \item \code{status}, \code{note} - free text. \code{planned} rows have no CSV yet.
 \item \code{available} - added here: \code{TRUE} when the key has a code list. Rows
 without one are ignored by \code{\link[=mb_codelist]{mb_codelist()}}.

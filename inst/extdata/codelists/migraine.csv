@@ -1,3 +1,3 @@
 condition,condition_label,category,vocab_id,code,exclude,overlap,min_prescriptions,window_days,note,source
-migraine,Migraine,Neurological,ATC,N02C,FALSE,,2,365,dgt_medication.R line 238,Prior2016
+migraine,Migraine,Neurological,ATC,N02C,FALSE,,2,365,As in Jie Zhang's DST medication script (dgt_medication.R line 238),Prior2016
 migraine,Migraine,Neurological,ICD10,G43,FALSE,,2,365,Prior G43; first-pass 2026-09-28,Prior2016

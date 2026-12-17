@@ -20,6 +20,7 @@
 #        1.1 Conditions added and removed
 #        1.2 Codes added and removed
 #        1.3 Rules
+#        1.4 Groups and subgroups
 #   2. Summarising
 # .............................................................................
 
@@ -32,6 +33,15 @@ MB_RULE_FIELDS <- c("min_prescriptions", "window_days", "logic")
 # Condition-level fields that only change how it reads.
 MB_LABEL_FIELDS <- c("condition_label", "category")
 
+# Rule fields that only ATC rows carry meaning for. mb_validate_codelist()
+# compares them on ATC rows only, so the comparison does too: otherwise an
+# ICD10 row left blank (read as 1) beside ATC rows with 2 shows up as "1/2".
+MB_ATC_RULE_FIELDS <- c("min_prescriptions", "window_days")
+
+# Columns of condition_groups.csv that decide which keys load by default.
+# The coarse labels (group, group_label, group_type) and the notes do not.
+MB_GROUP_FIELDS <- c("level", "subgroup_of", "replaces_group")
+
 
 #' What changed between two code lists
 #'
@@ -40,6 +50,16 @@ MB_LABEL_FIELDS <- c("condition_label", "category")
 #' reported as changes. What is reported is a change to the definition,
 #' including a changed `overlap` partner. Every row is compared: subgroups
 #' are not left out and overlap rows are not resolved away.
+#'
+#' When both `old` and `new` are folders, their `condition_groups.csv` tables
+#' are compared too, on `level`, `subgroup_of` and `replaces_group`. Those
+#' decide which keys load by default and so change the multimorbidity count
+#' without any code changing. A key missing from a groups table is read as a
+#' plain group, which is how [mb_codelist()] treats it, so adding a row that
+#' only restates that is not reported.
+#'
+#' `min_prescriptions` and `window_days` are compared on ATC rows only, as
+#' they are only read there.
 #'
 #' @param old,new Two code lists. Either may be a directory of per-condition
 #'   CSVs, a single CSV, or a data frame - anything [mb_codelist()] accepts.
@@ -50,10 +70,17 @@ MB_LABEL_FIELDS <- c("condition_label", "category")
 #' @return A data frame with one row per change: `condition`, `vocab_id`,
 #'   `change`, `item`, `old`, `new`. Zero rows means the two are equivalent.
 #'   `change` is one of "condition added", "condition removed", "code added",
-#'   "code removed", "exclude changed", "overlap changed", "rule changed" or
-#'   "label changed".
+#'   "code removed", "exclude changed", "overlap changed", "rule changed",
+#'   "group changed" (`vocab_id` is blank and `item` names the groups-table
+#'   column) or "label changed".
 #' @keywords internal
 mb_compare <- function(old, new, include_labels = FALSE, verbose = TRUE) {
+
+  # The groups tables are read before `old` and `new` are replaced by their
+  # contents below. Only folders have one.
+  both_folders <- mb_is_folder(old) && mb_is_folder(new)
+  old_groups <- if (both_folders) mb_find_condition_groups(old) else NULL
+  new_groups <- if (both_folders) mb_find_condition_groups(new) else NULL
 
   # Raw read: every row on both sides, with no subgroup selection and no
   # overlap resolution, so a change to a subgroup file or an overlap row is
@@ -61,6 +88,9 @@ mb_compare <- function(old, new, include_labels = FALSE, verbose = TRUE) {
   old <- mb_codelist_raw(old)
   new <- mb_codelist_raw(new)
 
+  # add() appends one change row to `changes`. `<<-` writes to the list in
+  # this function, not a copy inside add(), so every check below can record
+  # changes with one short call and they are bound together at the end.
   changes <- list()
   add <- function(...) changes[[length(changes) + 1L]] <<- mb_change_row(...)
 
@@ -93,23 +123,35 @@ mb_compare <- function(old, new, include_labels = FALSE, verbose = TRUE) {
       ov <- o[o$vocab_id == vocab, , drop = FALSE]
       nv <- n[n$vocab_id == vocab, , drop = FALSE]
 
-      for (code in setdiff(nv$code, ov$code)) {
+      # ICD-10 codes are compared in the form the extractor matches them in,
+      # so DE10 and E10 (the same code, Danish and WHO form) are not reported
+      # as one code removed and another added (review code-11, 2026-10-18).
+      # Messages show the code as it is written in the file.
+      key <- function(x) if (toupper(vocab) == "ICD10")
+        mb_normalize_icd10(x$code) else x$code
+      o_key <- key(ov)
+      n_key <- key(nv)
+
+      for (k in setdiff(n_key, o_key)) {
+        code <- nv$code[match(k, n_key)]
         add(cond, vocab, "code added", code, "", code)
       }
-      for (code in setdiff(ov$code, nv$code)) {
+      for (k in setdiff(o_key, n_key)) {
+        code <- ov$code[match(k, o_key)]
         add(cond, vocab, "code removed", code, code, "")
       }
-      for (code in intersect(ov$code, nv$code)) {
-        o_excl <- ov$exclude[match(code, ov$code)]
-        n_excl <- nv$exclude[match(code, nv$code)]
+      for (k in intersect(o_key, n_key)) {
+        code <- nv$code[match(k, n_key)]
+        o_excl <- ov$exclude[match(k, o_key)]
+        n_excl <- nv$exclude[match(k, n_key)]
         if (!identical(o_excl, n_excl)) {
           add(cond, vocab, "exclude changed", code,
               tolower(as.character(o_excl)), tolower(as.character(n_excl)))
         }
         # A new or changed overlap partner changes which condition counts the
         # code when both are loaded, so it is a definition change too.
-        o_ov <- ov$overlap[match(code, ov$code)]
-        n_ov <- nv$overlap[match(code, nv$code)]
+        o_ov <- ov$overlap[match(k, o_key)]
+        n_ov <- nv$overlap[match(k, n_key)]
         if (!identical(o_ov, n_ov)) {
           add(cond, vocab, "overlap changed", code, o_ov, n_ov)
         }
@@ -121,13 +163,35 @@ mb_compare <- function(old, new, include_labels = FALSE, verbose = TRUE) {
               else MB_RULE_FIELDS
 
     for (field in fields) {
-      o_val <- mb_single(o[[field]])
-      n_val <- mb_single(n[[field]])
+      o_rows <- if (field %in% MB_ATC_RULE_FIELDS) o$vocab_id == "ATC" else
+        rep(TRUE, nrow(o))
+      n_rows <- if (field %in% MB_ATC_RULE_FIELDS) n$vocab_id == "ATC" else
+        rep(TRUE, nrow(n))
+      o_val <- mb_single(o[[field]][o_rows])
+      n_val <- mb_single(n[[field]][n_rows])
+      # A blank logic means OR (mb_condition_logic()), so blank -> OR is
+      # not a rule change (review code-11, 2026-10-18).
+      if (field == "logic") {
+        if (!nzchar(o_val)) o_val <- "OR"
+        if (!nzchar(n_val)) n_val <- "OR"
+        o_val <- toupper(o_val)
+        n_val <- toupper(n_val)
+      }
       if (!identical(o_val, n_val)) {
         change <- if (field %in% MB_RULE_FIELDS) "rule changed" else "label changed"
         add(cond, paste(sort(unique(n$vocab_id)), collapse = "/"),
             change, field, o_val, n_val)
       }
+    }
+  }
+
+  ## 1.4 Groups and subgroups ----
+  if (both_folders) {
+    # A groups row whose CSV exists on neither side ("planned") loads
+    # nothing, so a change to it changes nothing.
+    in_use <- union(old_conditions, new_conditions)
+    for (row in mb_compare_groups(old_groups, new_groups, in_use)) {
+      add(row$condition, "", "group changed", row$item, row$old, row$new)
     }
   }
 
@@ -138,6 +202,49 @@ mb_compare <- function(old, new, include_labels = FALSE, verbose = TRUE) {
 
   if (verbose) mb_report_compare(out, old, new)
   out
+}
+
+
+#' Is `x` a path to an existing folder?
+#' @keywords internal
+mb_is_folder <- function(x) {
+  !is.data.frame(x) && is.character(x) && length(x) == 1L && dir.exists(x)
+}
+
+
+#' Compare two groups tables on the columns that change the default load
+#'
+#' A key absent from a table, or a folder with no table at all, is read the
+#' way mb_select_conditions() reads it: a group, belonging to nothing, and
+#' replacing nothing.
+#' @param old_groups,new_groups Groups tables, or `NULL`.
+#' @param in_use Condition keys with a code list on either side; other rows
+#'   of the groups tables are ignored.
+#' @return A list of changes, each a list with `condition`, `item`, `old`,
+#'   `new`.
+#' @keywords internal
+mb_compare_groups <- function(old_groups, new_groups, in_use) {
+  as_text <- function(groups, key, field) {
+    if (is.null(groups) || !key %in% groups$condition) {
+      return(switch(field, level = "group", subgroup_of = "",
+                    replaces_group = "false"))
+    }
+    tolower(as.character(groups[[field]][match(key, groups$condition)]))
+  }
+  keys <- sort(intersect(union(old_groups$condition, new_groups$condition),
+                         in_use))
+  found <- list()
+  for (key in keys) {
+    for (field in MB_GROUP_FIELDS) {
+      o_val <- as_text(old_groups, key, field)
+      n_val <- as_text(new_groups, key, field)
+      if (!identical(o_val, n_val)) {
+        found[[length(found) + 1L]] <- list(condition = key, item = field,
+                                            old = o_val, new = n_val)
+      }
+    }
+  }
+  found
 }
 
 
@@ -186,6 +293,18 @@ mb_report_compare <- function(changes, old, new) {
   counts <- table(changes$change)
   for (nm in names(counts)) {
     message("  ", format(nm, width = 18), counts[[nm]])
+  }
+
+  # Group changes are read out for the same reason as rule changes below:
+  # they move a whole condition in or out of the default count.
+  grp <- changes[changes$change == "group changed", , drop = FALSE]
+  if (nrow(grp)) {
+    message("\nGroup changes - these change which keys load by default:")
+    for (i in seq_len(nrow(grp))) {
+      message("  ", grp$condition[i], " ", grp$item[i], ": ",
+              if (nzchar(grp$old[i])) grp$old[i] else "(blank)", " -> ",
+              if (nzchar(grp$new[i])) grp$new[i] else "(blank)")
+    }
   }
 
   # Rule changes deserve to be read out: they alter every person's result,

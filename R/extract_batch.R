@@ -13,9 +13,17 @@
 #   into ONE query: a UNION ALL of independently-filtered branches, followed
 #   by ONE shared window-function pass computing "the previous qualifying
 #   dispensing" per (person, condition). Only the final onset rows are ever
-#   collect()ed - never the raw dispensings. Confirmed correct against Jie's
-#   flag_users() for all 15 real conditions on the real DST register,
-#   2026-09-26 - see TODO.txt section 5 and section 8, and DECISIONS.md.
+#   collect()ed - never the raw dispensings.
+#
+# WHAT HAS BEEN CHECKED ON DST, AND WHAT HAS NOT
+#   The batched DESIGN (UNION ALL plus a LAG window pushed into the database)
+#   was checked on DST on 2026-09-26 with a prototype script, not with this
+#   function: on the first 3000 matching people per condition, against Jie's
+#   flag_users() in dgt_medication.R, under the 15 ATC code lists of that
+#   date. The prototype had no exclude codes, ids=, resume or prefilter.
+#   This function was written the next day and has not yet run on DST, and
+#   the code lists have changed since, so the current lists have not been
+#   re-run there either.
 #
 # WHAT THIS DOES NOT DO (v1, deliberately)
 #   No prefilter_col/prefilter_len - there is nothing to shrink, since raw
@@ -47,8 +55,8 @@
 #' mb_validate_codelist() already guarantees both are constant within a
 #' condition, so this is always a safe, lossless split - and it matters
 #' because the window comparison inside mb_batch_query() becomes a single
-#' literal per batch. All 15 bundled ATC conditions currently fall into two
-#' batches, (2, 365) and (4, 365); a future condition with a different
+#' literal per batch. Every bundled ATC condition currently falls into one of
+#' two batches, (2, 365) and (4, 365); a future condition with a different
 #' window becomes a third batch automatically, not a code change.
 #' @keywords internal
 mb_rule_batches <- function(codes, conditions) {
@@ -133,14 +141,19 @@ mb_batch_branch <- function(base, condition, include_codes, exclude_codes,
 #' function runs - not as a filter on the computed onset afterward. A
 #' pre-window dispensing can be the earlier half of a qualifying pair whose
 #' LATER half falls inside the window; filtering post hoc would keep that
-#' pair wrongly (2026-09-26 DST session, the bipolar anomaly - TODO.txt
-#' section 5).
+#' pair wrongly (the "bipolar anomaly" seen in the 2026-09-26 DST session).
+#'
+#' Rows with no person id or no date are dropped here, as the sequential
+#' path drops them in mb_flag_users_impl(). Kept, they would be grouped into
+#' one NA "person" who could meet the rule and be counted.
 #' @keywords internal
 mb_batch_query <- function(lmdb, codes, batch, id_col, code_col, date_col,
                           from, to, dedupe_same_day, ids) {
 
   base <- mb_restrict_ids(lmdb, id_col, ids)
   base <- mb_restrict_dates(base, date_col, from, to)
+  base <- dplyr::filter(base, !is.na(.data[[id_col]]),
+                        !is.na(.data[[date_col]]))
 
   branches <- lapply(batch$conditions, function(condition) {
     rules         <- codes[codes$condition == condition, , drop = FALSE]
@@ -174,14 +187,21 @@ mb_batch_query <- function(lmdb, codes, batch, id_col, code_col, date_col,
 
   offset <- as.integer(batch$min_prescriptions) - 1L
 
+  # Ordered by date and then code, as the sequential path sorts. Ordered by
+  # date alone, same-day rows (possible with dedupe_same_day = FALSE) took
+  # the order the backend returned them in, which decides which of them is
+  # the n-th dispensing: on a tie the two paths reported different
+  # onset_code values, and on a database the order is not even defined
+  # (review code-09, 2026-10-18). onset_date was never affected.
   windowed <- matched %>% dplyr::group_by(.data[[id_col]], .data$condition)
   windowed <- if (lazy) {
     windowed %>%
-      dbplyr::window_order(.data[[date_col]]) %>%
+      dbplyr::window_order(.data[[date_col]], .data[[code_col]]) %>%
       dplyr::mutate(prev = dplyr::lag(.data[[date_col]], n = !!offset))
   } else {
     windowed %>%
-      dplyr::arrange(.data[[id_col]], .data$condition, .data[[date_col]]) %>%
+      dplyr::arrange(.data[[id_col]], .data$condition, .data[[date_col]],
+                     .data[[code_col]]) %>%
       dplyr::mutate(prev = dplyr::lag(.data[[date_col]], n = !!offset))
   }
   windowed <- dplyr::ungroup(windowed)
@@ -260,8 +280,17 @@ mb_null_result_batch <- function(id_col, condition) {
 #' Shared by the medication and the diagnosis batch extractors. A batch may
 #' carry `label` (what the progress lines call it) and `unit` (what n_rows
 #' counts); without them it is described as a medication rule-batch.
+#'
+#' `source` (`"medication"` or `"diagnosis"`) is the half this run writes. An
+#' `outdir` already holding the other half's files stops the run before any
+#' query; see [mb_check_outdir_source()].
 #' @keywords internal
-mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
+mb_run_batches <- function(batches, worker, outdir, resume, verbose,
+                           source = NULL) {
+
+  # Every condition of every batch, checked once before any query runs.
+  all_conditions <- unlist(lapply(batches, function(b) b$conditions))
+  mb_check_outdir_source(outdir, all_conditions, source)
 
   summaries <- list()
   results   <- list()
@@ -351,33 +380,50 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
 #' [mb_extract_medication()] runs one condition at a time. This runs every
 #' condition sharing the same `min_prescriptions`/`window_days` rule in ONE
 #' query instead - a UNION of independently-filtered branches, one shared
-#' window-function pass - so 15 conditions become 2 queries, not 15, and no
-#' raw dispensing row is ever collected into R. Confirmed correct against
-#' [mb_flag_users()] for all 15 real conditions on the real DST register,
-#' 2026-09-26 (TODO.txt section 5).
+#' window-function pass - so all the bundled conditions take two queries
+#' rather than one each, and no raw dispensing row is ever collected into R.
 #'
-#' An opt-in alternative to [mb_extract_medication()], not a replacement -
-#' see `@details` for what it does not (yet) do.
+#' **What has been checked on DST.** The batched design was checked on DST on
+#' 2026-09-26 with a prototype script, on the first 3000 matching people per
+#' condition, against Jie Zhang's `flag_users()` (as defined in her
+#' `streamlineMM.R`), under the 15 ATC code lists of that date. This
+#' function itself has not yet run on DST, and the code lists have changed
+#' since, so the current lists have not been re-run there.
+#'
+#' This is the recommended medication extractor. [mb_extract_medication()]
+#' is the backup, for raw events (`keep_events = TRUE`), per-condition
+#' resume, or an Arrow dataset; see Details for what this function leaves
+#' out.
 #'
 #' @param lmdb The dispensing register. A lazy table (dbplyr `tbl_lazy`,
 #'   e.g. from `DBI::dbConnect()` + `dplyr::tbl()`) or a plain data frame.
-#'   Needs a person id, a full ATC code and a date column.
+#'   Needs a person id, a full ATC code and a date column. Not an Arrow
+#'   dataset: use [mb_extract_medication()] for those.
 #' @param conditions Conditions to extract. `NULL` = every ATC condition in
-#'   `codes`.
+#'   `codes`. This only picks conditions out of `codes`; it does not change
+#'   their definitions, which were settled (overlaps included) when `codes`
+#'   was made. See `conditions` in [mb_extract_medication()].
 #' @param codes A code list; see [mb_codelist()].
 #' @param outdir Directory for one `.rds` per condition. `NULL` = return
-#'   the results as a named list instead of writing anything.
+#'   the results as a named list instead of writing anything. Use a separate
+#'   `outdir` for the diagnosis half: both halves name their files
+#'   `<condition>.rds`. A run stops with an error if `outdir` already holds
+#'   diagnosis results. Output of [mb_extract_medication()] may share the
+#'   folder.
 #' @param resume Skip a whole rule-batch when every one of its conditions'
 #'   `.rds` already exists. Coarser than [mb_extract_medication()]'s
-#'   per-condition resume - see `@details`.
+#'   per-condition resume - see Details.
 #' @param id_col,code_col,date_col Column names. `code_col` must hold the
-#'   *full* ATC code, not a truncated level.
-#' @param from Inclusive lower date bound on `date_col` (**required** `Date`;
-#'   error if `NULL`). Applied early, upstream of every branch and the
+#'   *full* ATC code, not a truncated level, in upper case and without
+#'   spaces, as LMDB stores it. `date_col` should be a `Date`; see
+#'   [mb_extract_medication()] for date-time columns.
+#' @param from Inclusive lower date bound on `date_col`. **Required**: a
+#'   `Date` such as `as.Date("1997-01-01")`, or a `"YYYY-MM-DD"` string; a
+#'   bare year is refused. Applied early, upstream of every branch and the
 #'   window-function pass. For LMDB pass `from = as.Date("1997-01-01")` -
-#'   see [mb_extract_medication()] and DECISIONS.md.
-#' @param to Inclusive upper date bound (`Date` or `NULL`). `NULL` (default)
-#'   = no upper bound.
+#'   see [mb_extract_medication()].
+#' @param to Inclusive upper date bound, in the same forms as `from`, or
+#'   `NULL` (default) for no upper bound.
 #' @param dedupe_same_day Count several same-day dispensings as one. See
 #'   [mb_flag_users()].
 #' @param ids Restrict to these person ids before anything else runs, via
@@ -409,7 +455,9 @@ mb_run_batches <- function(batches, worker, outdir, resume, verbose) {
 #'   list of per-condition data frames, with the summary attached as an
 #'   attribute. Output columns match [mb_extract_medication()]'s exactly,
 #'   so [mb_merge_conditions()]/[mb_merge_all()]/[mb_load_conditions()]
-#'   work unchanged on either function's output.
+#'   work unchanged on either function's output. The summary counts
+#'   (`n_rows`, `n_persons_any`, `n_persons`) are defined as in
+#'   [mb_extract_medication()], so the two summaries can be compared.
 #' @examples
 #' # A tiny made-up dispensing register (LMDB-style column names)
 #' lmdb <- data.frame(
@@ -442,21 +490,27 @@ mb_extract_medication_batch <- function(lmdb,
   if (!requireNamespace("dplyr", quietly = TRUE)) {
     stop("Package 'dplyr' is required.", call. = FALSE)
   }
+  # The batched query does not run on Arrow, and the error Arrow gives
+  # instead ("Expression not supported in Arrow", or one naming an internal
+  # variable) says nothing about the fix. Same check as in
+  # mb_extract_diagnosis_batch().
+  if (inherits(lmdb, c("arrow_dplyr_query", "ArrowObject"))) {
+    stop("mb_extract_medication_batch() needs a DuckDB table or a data ",
+         "frame, not an Arrow dataset.\n",
+         "Fix: open the parquet files with DuckDB as in the README, or use ",
+         "mb_extract_medication(), which accepts Arrow.", call. = FALSE)
+  }
 
   # A data frame is a finished code list (overlaps already settled by the
   # mb_codelist() call that made it), so it is not resolved a second time.
+  codes_in <- codes
   codes <- mb_codelist(codes, vocab = "ATC",
                        resolve_overlaps = !is.data.frame(codes), validate = TRUE)
 
   if (is.null(conditions)) {
     conditions <- unique(codes$condition)
   } else {
-    unknown <- setdiff(conditions, unique(codes$condition))
-    if (length(unknown)) {
-      stop("Not in the code list: ", paste(unknown, collapse = ", "),
-           "\nAvailable: ",
-           paste(sort(unique(codes$condition)), collapse = ", "), call. = FALSE)
-    }
+    mb_stop_unknown_conditions(conditions, codes, codes_in, "ATC")
   }
 
   available_cols <- mb_cols(lmdb)
@@ -472,6 +526,9 @@ mb_extract_medication_batch <- function(lmdb,
 
   from <- mb_require_lmdb_from(from)
   to   <- mb_as_bound(to, "to")
+  mb_check_window(from, to)
+  lmdb <- mb_prepare_date_col(lmdb, date_col)
+  mb_check_ids(lmdb, id_col, ids)
 
   if (!is.null(outdir) && !dir.exists(outdir)) {
     dir.create(outdir, recursive = TRUE)
@@ -510,12 +567,16 @@ mb_extract_medication_batch <- function(lmdb,
       # v1 drops the NA-onset rows, matching mb_extract_medication()'s
       # default (keep_all_users = FALSE, deferred here - see @details).
       out <- out[!is.na(out$onset_date), , drop = FALSE]
+      rownames(out) <- NULL
 
-      list(data = out, n_rows = sum(rows$n_records),
+      # n_rows: the sum of n_records over everyone who matched, the same
+      # definition as in mb_extract_one() (R/extract.R).
+      list(data = out, n_rows = as.integer(sum(rows$n_records)),
           n_persons_any = n_persons_any, n_persons = nrow(out))
     }), batch$conditions)
   }
 
-  run <- mb_run_batches(batches, worker, outdir, resume, verbose)
+  run <- mb_run_batches(batches, worker, outdir, resume, verbose,
+                        source = "medication")
   mb_finish_run(run, outdir, verbose)
 }
